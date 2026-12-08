@@ -401,16 +401,23 @@ public static class TerrainTests
     }
 
     [Test]
-    public static void OverlappingPavedSurfacesMeetFlush()
+    public static void OverlappingStreetSurfacesMeetFlush() => AssertOverlapsFlush(BlockKind.Road, 3, minChecks: 200);
+
+    [Test]
+    public static void OverlappingHighwayDecksMeetFlush() => AssertOverlapsFlush(BlockKind.HighwayDeck, 14, minChecks: 50);
+
+    /// <summary>
+    /// Wherever two paved tops of one kind overlap, they must be at (nearly) the same height,
+    /// or a step shows where roads cross or meet.
+    /// </summary>
+    private static void AssertOverlapsFlush(BlockKind kind, int radius, int minChecks)
     {
-        // Wherever two street, sidewalk or junction tops overlap, they must be at (nearly) the same
-        // height, or a step shows where streets cross.
         var gen = new CityGenerator(Config, 2026);
         var paved = new List<Block>();
-        for (int cz = -3; cz <= 3; cz++)
-        for (int cx = -3; cx <= 3; cx++)
+        for (int cz = -radius; cz <= radius; cz++)
+        for (int cx = -radius; cx <= radius; cx++)
         {
-            paved.AddRange(gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind == BlockKind.Road && b.Rise == RampRise.PerCorner));
+            paved.AddRange(gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind == kind && b.Rise == RampRise.PerCorner));
         }
 
         float worst = 0f;
@@ -437,8 +444,8 @@ public static class TerrainTests
             }
         }
 
-        Assert.True(checks > 200, $"only {checks} overlapping street samples");
-        Assert.True(worst < 0.1f, $"overlapping street surfaces differ by up to {worst:F2} m");
+        Assert.True(checks > minChecks, $"only {checks} overlapping {kind} samples");
+        Assert.True(worst < 0.1f, $"overlapping {kind} surfaces differ by up to {worst:F2} m");
     }
 
     /// <summary>Height of a block's top at a point, on the same two-triangle split the mesh uses: (0, 1, 2) and (0, 2, 3).</summary>

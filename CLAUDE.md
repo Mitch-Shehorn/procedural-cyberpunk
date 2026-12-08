@@ -45,15 +45,16 @@ See README.md for setup and docs/design.md for the design direction.
   time. Street height is a function of position alone (`RoadNetwork.StreetHeight`, the
   smooth unterraced ground), so crossing and meeting streets always agree. Cells under a
   street or its sidewalks are cut or filled to meet the street; terrain yields to
-  streets, never the other way round. Highways keep their own steady grades.
+  streets, never the other way round. Highways have their own height surface
+  (`RoadNetwork.HighwayHeight`: 30 m above the ground averaged over a wide cross).
 - Sloped surfaces are `Block.Rise` shapes: wedges (terrace ramps, flat underneath), sloped
-  slabs (`Thickness` > 0: highway decks), and draped slabs (`RampRise.PerCorner`: each top
+  slabs (`Thickness` > 0: unused for now), and draped slabs (`RampRise.PerCorner`: each top
   corner at its own height). `Block.TopAt` / `BottomAt` give every corner's heights; the
   mesh builder uses them, splitting tops into triangles (0, 1, 2) and (0, 2, 3). Sloped
   shapes are never cut at band boundaries; they belong to the band holding their base.
-- Every paved street surface (roads, sidewalks, junction pads) is draped over one height
-  surface (`RoadNetwork.StreetHeight`) in tiles of at most 8 m, so overlapping pavement
-  meets flush wherever streets cross. Sidewalks sit 3 cm below roads, so a sidewalk
+- Every paved surface (roads, sidewalks, junction pads, highway decks and their junction
+  pads) is draped over its height surface in tiles of at most 8 m, so overlapping pavement
+  meets flush wherever roads cross or meet. Sidewalks sit 3 cm below roads, so a sidewalk
   crossing another street stays hidden under its pavement.
 - Intersections get one 16-sided pad each (eight strips, see `AddRoundPad`), deduplicated
   per junction point; streets meeting there computed that point identically.
