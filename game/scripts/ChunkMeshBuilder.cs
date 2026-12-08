@@ -55,17 +55,15 @@ public static class ChunkMeshBuilder
     {
         NVector3 min = block.Bounds.Min, max = block.Bounds.Max;
 
-        // Footprint corners, counterclockwise seen from above: SW, SE, NE, NW.
-        var corners = new[]
-        {
-            new Vector2(min.X, min.Z),
-            new Vector2(max.X, min.Z),
-            new Vector2(max.X, max.Z),
-            new Vector2(min.X, max.Z),
-        };
+        // Footprint corners from the generator (already turned by the block's yaw), in local
+        // order: (-x,-z), (+x,-z), (+x,+z), (-x,+z). Using the generator's own math keeps
+        // the rendered rotation identical to the one the layout rules were checked against.
+        var footprint = block.Footprint;
+        var corners = footprint.Corners();
+        var center = new Vector3(footprint.Center.X, 0f, footprint.Center.Y);
 
         var topY = new float[4];
-        for (int i = 0; i < 4; i++) topY[i] = TopHeight(block, corners[i], min, max);
+        for (int i = 0; i < 4; i++) topY[i] = TopHeight(block.Rise, i, min.Y, max.Y);
 
         Vector3 Bottom(int i) => new(corners[i].X, min.Y, corners[i].Y);
         Vector3 Top(int i) => new(corners[i].X, topY[i], corners[i].Y);
@@ -79,36 +77,39 @@ public static class ChunkMeshBuilder
         AddQuad(tool, topNormal, Top(0), Top(1), Top(2), Top(3));
 
         // Four sides. A side with both top corners low has no height and is skipped.
-        // Outward normal of each side, in corner order: south (-Z), east (+X), north (+Z), west (-X).
-        var outward = new[] { Vector3.Forward, Vector3.Right, Vector3.Back, Vector3.Left };
         for (int i = 0; i < 4; i++)
         {
             int j = (i + 1) % 4;
             bool highI = topY[i] > min.Y, highJ = topY[j] > min.Y;
             if (!highI && !highJ) continue;
 
+            // Outward normal: from the footprint's center toward this side, flattened.
+            var sideMid = (Bottom(i) + Bottom(j)) * 0.5f;
+            var outward = (new Vector3(sideMid.X, 0f, sideMid.Z) - center).Normalized();
+
             if (highI && highJ)
             {
-                AddQuad(tool, outward[i], Bottom(i), Bottom(j), Top(j), Top(i));
+                AddQuad(tool, outward, Bottom(i), Bottom(j), Top(j), Top(i));
             }
             else
             {
-                AddTriangle(tool, outward[i], Bottom(i), Bottom(j), highI ? Top(i) : Top(j));
+                AddTriangle(tool, outward, Bottom(i), Bottom(j), highI ? Top(i) : Top(j));
             }
         }
     }
 
-    private static float TopHeight(Block block, Vector2 corner, NVector3 min, NVector3 max)
+    /// <summary>Top height at footprint corner <paramref name="corner"/> (local order -x-z, +x-z, +x+z, -x+z).</summary>
+    private static float TopHeight(RampRise rise, int corner, float minY, float maxY)
     {
-        bool high = block.Rise switch
+        bool high = rise switch
         {
-            RampRise.TowardNegativeZ => corner.Y == min.Z,
-            RampRise.TowardPositiveZ => corner.Y == max.Z,
-            RampRise.TowardNegativeX => corner.X == min.X,
-            RampRise.TowardPositiveX => corner.X == max.X,
+            RampRise.TowardNegativeZ => corner is 0 or 1,
+            RampRise.TowardPositiveZ => corner is 2 or 3,
+            RampRise.TowardNegativeX => corner is 0 or 3,
+            RampRise.TowardPositiveX => corner is 1 or 2,
             _ => true,
         };
-        return high ? max.Y : min.Y;
+        return high ? maxY : minY;
     }
 
     private static void AddQuad(SurfaceTool tool, Vector3 normal, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
@@ -159,6 +160,7 @@ public static class ChunkMeshBuilder
     private static Color ColorFor(BlockKind kind, DistrictType district) => kind switch
     {
         BlockKind.Road => new Color(0.12f, 0.12f, 0.14f),
+        BlockKind.Ground => new Color(0.26f, 0.26f, 0.28f),
         BlockKind.Sidewalk => new Color(0.30f, 0.30f, 0.32f),
         BlockKind.Catwalk => new Color(0.10f, 0.80f, 0.70f),
         BlockKind.HighwayDeck => new Color(0.36f, 0.31f, 0.28f),

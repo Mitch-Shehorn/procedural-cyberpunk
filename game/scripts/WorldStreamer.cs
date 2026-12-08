@@ -15,8 +15,6 @@ namespace Deniable;
 /// </summary>
 public partial class WorldStreamer : Node3D
 {
-    [Export] public long WorldSeed { get; set; } = 1337;
-
     /// <summary>Chunks loaded in every horizontal direction (a circle of this radius).</summary>
     [Export] public int HorizontalRadius { get; set; } = 5;
 
@@ -34,7 +32,8 @@ public partial class WorldStreamer : Node3D
 
     public Node3D? Target { get; set; }
 
-    public CityGenerator Generator { get; private set; } = null!;
+    /// <summary>Set before the streamer enters the tree (Main creates it from the world seed).</summary>
+    public CityGenerator Generator { get; set; } = null!;
 
     public int LoadedCount => _loaded.Count;
 
@@ -46,7 +45,6 @@ public partial class WorldStreamer : Node3D
 
     public override void _Ready()
     {
-        Generator = new CityGenerator(WorldConfig.Default, unchecked((ulong)WorldSeed));
         UpdateStreaming();
         BuildPending(StartupChunks);
     }

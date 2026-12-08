@@ -2,30 +2,73 @@ namespace Deniable.Generation;
 
 public enum DistrictType
 {
-    /// <summary>The Slag: low, dense, deepest undercity.</summary>
+    /// <summary>The Slag: low, dense, tangled streets.</summary>
     Slag,
     Residential,
     Market,
     Industrial,
-    /// <summary>Corporate core: the tallest towers.</summary>
+    /// <summary>Corporate core: rough grids and the tallest towers.</summary>
     CorpCore,
 }
 
-/// <summary>How a district shapes its buildings.</summary>
-public readonly record struct DistrictProfile(
-    float MinHeight,
-    float MaxHeight,
-    float TowerChance,
-    float TowerMaxHeight,
-    float MinLotSize)
+/// <summary>How a district shapes its streets and buildings.</summary>
+public readonly record struct DistrictProfile
 {
+    // Buildings
+    public required float MinHeight { get; init; }
+    public required float MaxHeight { get; init; }
+    public required float TowerChance { get; init; }
+    public required float TowerMaxHeight { get; init; }
+
+    // Streets: how far the local lattice is bent and broken here
+    public required float StreetWidth { get; init; }
+    /// <summary>How far intersections wander from the grid, as a fraction of the lattice cell.</summary>
+    public required float NodeJitter { get; init; }
+    /// <summary>Chance a street between two intersections is missing (T-junctions, dead ends, big blocks).</summary>
+    public required float EdgeDropChance { get; init; }
+    /// <summary>Chance a lattice cell gets a diagonal street (triangles and wedges).</summary>
+    public required float DiagonalChance { get; init; }
+    /// <summary>How much streets bow between intersections, as a fraction of their length.</summary>
+    public required float Curvature { get; init; }
+
+    // Lots facing the street
+    public required float LotWidthMin { get; init; }
+    public required float LotWidthMax { get; init; }
+    public required float LotDepthMin { get; init; }
+    public required float LotDepthMax { get; init; }
+
     public static DistrictProfile For(DistrictType type) => type switch
     {
-        DistrictType.Slag => new(8f, 40f, 0.03f, 72f, 10f),
-        DistrictType.Residential => new(16f, 72f, 0.08f, 120f, 12f),
-        DistrictType.Market => new(8f, 28f, 0.02f, 48f, 10f),
-        DistrictType.Industrial => new(10f, 26f, 0.05f, 40f, 16f),
-        DistrictType.CorpCore => new(48f, 160f, 0.35f, 240f, 18f),
+        DistrictType.Slag => new()
+        {
+            MinHeight = 8f, MaxHeight = 40f, TowerChance = 0.03f, TowerMaxHeight = 72f,
+            StreetWidth = 6f, NodeJitter = 0.32f, EdgeDropChance = 0.22f, DiagonalChance = 0.2f, Curvature = 0.3f,
+            LotWidthMin = 8f, LotWidthMax = 14f, LotDepthMin = 10f, LotDepthMax = 18f,
+        },
+        DistrictType.Residential => new()
+        {
+            MinHeight = 16f, MaxHeight = 72f, TowerChance = 0.08f, TowerMaxHeight = 120f,
+            StreetWidth = 8f, NodeJitter = 0.18f, EdgeDropChance = 0.1f, DiagonalChance = 0.08f, Curvature = 0.12f,
+            LotWidthMin = 12f, LotWidthMax = 20f, LotDepthMin = 14f, LotDepthMax = 22f,
+        },
+        DistrictType.Market => new()
+        {
+            MinHeight = 8f, MaxHeight = 28f, TowerChance = 0.02f, TowerMaxHeight = 48f,
+            StreetWidth = 7f, NodeJitter = 0.24f, EdgeDropChance = 0.15f, DiagonalChance = 0.12f, Curvature = 0.18f,
+            LotWidthMin = 8f, LotWidthMax = 14f, LotDepthMin = 10f, LotDepthMax = 16f,
+        },
+        DistrictType.Industrial => new()
+        {
+            MinHeight = 10f, MaxHeight = 26f, TowerChance = 0.05f, TowerMaxHeight = 40f,
+            StreetWidth = 10f, NodeJitter = 0.12f, EdgeDropChance = 0.15f, DiagonalChance = 0.04f, Curvature = 0.06f,
+            LotWidthMin = 18f, LotWidthMax = 30f, LotDepthMin = 18f, LotDepthMax = 28f,
+        },
+        DistrictType.CorpCore => new()
+        {
+            MinHeight = 48f, MaxHeight = 160f, TowerChance = 0.35f, TowerMaxHeight = 240f,
+            StreetWidth = 10f, NodeJitter = 0.06f, EdgeDropChance = 0.05f, DiagonalChance = 0.02f, Curvature = 0.02f,
+            LotWidthMin = 18f, LotWidthMax = 28f, LotDepthMin = 18f, LotDepthMax = 26f,
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 }
@@ -73,6 +116,8 @@ public sealed class DistrictMap
 
         return TypeOfRegion(best.X, best.Z);
     }
+
+    public DistrictProfile GetProfile(float x, float z) => DistrictProfile.For(GetDistrict(x, z));
 
     private DistrictType TypeOfRegion(int rx, int rz)
     {

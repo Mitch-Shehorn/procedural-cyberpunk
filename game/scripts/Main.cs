@@ -1,3 +1,4 @@
+using Deniable.Generation;
 using Godot;
 
 namespace Deniable;
@@ -8,12 +9,15 @@ namespace Deniable;
 /// </summary>
 public partial class Main : Node3D
 {
-    /// <summary>Spawn on the south edge road of chunk (0, 0), clear of highway pillars and tunnel ramps.</summary>
-    private static readonly Vector3 SpawnPoint = new(16f, 1f, 3f);
+    /// <summary>The world seed. Select the Main node in the editor to change it.</summary>
+    [Export] public long WorldSeed { get; set; } = 1337;
 
     public override void _Ready()
     {
         InputSetup.EnsureActions();
+
+        var generator = new CityGenerator(WorldConfig.Default, unchecked((ulong)WorldSeed));
+        var spawn = generator.FindSpawnPoint();
 
         AddChild(BuildEnvironment());
         AddChild(new DirectionalLight3D
@@ -26,10 +30,10 @@ public partial class Main : Node3D
         });
 
         // The player goes in first so the streamer can load the spawn area synchronously in its _Ready.
-        var player = new PlayerController { Name = "Player", Position = SpawnPoint };
+        var player = new PlayerController { Name = "Player", Position = new Vector3(spawn.X, spawn.Y, spawn.Z) };
         AddChild(player);
 
-        var world = new WorldStreamer { Name = "World", Target = player };
+        var world = new WorldStreamer { Name = "World", Generator = generator, Target = player };
         AddChild(world);
 
         var hud = new CanvasLayer { Name = "Hud" };

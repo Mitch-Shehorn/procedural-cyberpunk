@@ -12,17 +12,11 @@ public sealed record WorldConfig
     /// <summary>Vertical size of one band. Chunks are split into bands like Minecraft sub-chunks.</summary>
     public float BandHeight { get; init; } = 32f;
 
-    /// <summary>Lowest band index (inclusive). Band -1 spans y = -32 to 0: tunnels and maintenance.</summary>
+    /// <summary>Lowest band index (inclusive). Band -1 spans y = -32 to 0.</summary>
     public int MinBand { get; init; } = -1;
 
     /// <summary>Highest band index (inclusive). Band 7 tops out at y = 256.</summary>
     public int MaxBand { get; init; } = 7;
-
-    /// <summary>Width of the road strip each chunk owns along each of its edges. Two neighbors make one full road.</summary>
-    public float EdgeRoadWidth { get; init; } = 6f;
-
-    /// <summary>Sidewalk between the edge road and the building lots.</summary>
-    public float SidewalkWidth { get; init; } = 2f;
 
     /// <summary>Building heights snap to whole floors.</summary>
     public float FloorHeight { get; init; } = 4f;
@@ -30,17 +24,24 @@ public sealed record WorldConfig
     /// <summary>Size of a district region; districts are jittered Voronoi cells on this grid.</summary>
     public float DistrictRegionSize { get; init; } = 256f;
 
-    /// <summary>Elevated highways run along every Nth chunk boundary on the Z axis.</summary>
-    public int HighwayEveryNChunks { get; init; } = 4;
+    /// <summary>Spacing of the local street lattice. District rules bend, break and thin it.</summary>
+    public float LocalCellSize { get; init; } = 56f;
+
+    /// <summary>Spacing of the arterial lattice: wide, sweeping roads that cut across districts.</summary>
+    public float ArterialCellSize { get; init; } = 224f;
+
+    /// <summary>Spacing of the highway lattice: long curves above the city.</summary>
+    public float HighwayCellSize { get; init; } = 768f;
 
     /// <summary>Height of the elevated highway deck surface.</summary>
-    public float HighwayDeckHeight { get; init; } = 28f;
+    public float HighwayDeckHeight { get; init; } = 30f;
 
-    /// <summary>Tunnel floor surface under the edge roads.</summary>
-    public float TunnelFloorY { get; init; } = -10f;
+    /// <summary>Gap between a road's edge and the buildings facing it (the sidewalk).</summary>
+    public float StreetSetback { get; init; } = 2f;
 
-    /// <summary>Chance that a chunk gets a ramp down from the street into its tunnel.</summary>
-    public float TunnelAccessChance { get; init; } = 0.35f;
+    /// <summary>Wavelength and strength of the gentle bend applied to the whole street lattice.</summary>
+    public float StreetWarpWavelength { get; init; } = 420f;
+    public float StreetWarpStrength { get; init; } = 22f;
 
     public static WorldConfig Default { get; } = new();
 
@@ -50,6 +51,7 @@ public sealed record WorldConfig
     /// <summary>Top of a band in world space.</summary>
     public float BandTop(int band) => (band + 1) * BandHeight;
 
-    /// <summary>Lot area: everything inside the edge roads and sidewalks.</summary>
-    public float LotMargin => EdgeRoadWidth + SidewalkWidth;
+    /// <summary>The ground area of chunk (cx, cz).</summary>
+    public Rect2 ChunkRect(int cx, int cz) =>
+        new(cx * ChunkSize, cz * ChunkSize, (cx + 1) * ChunkSize, (cz + 1) * ChunkSize);
 }

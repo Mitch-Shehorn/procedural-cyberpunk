@@ -28,7 +28,7 @@ If your Godot version is not 4.7.2, change the version in the first line of
 | Esc | Free or capture the mouse |
 | F3 | Toggle the debug readout |
 
-Change the world seed on the `World` node (`WorldStreamer.WorldSeed`).
+Change the world seed on the `Main` node (`Main.WorldSeed`) in the editor.
 
 ## Layout
 
@@ -60,12 +60,19 @@ The world is split into 64 m chunks, and each chunk into 32 m vertical **bands**
 (band -1 is the undercity, band 0 starts at street level). Each chunk column is planned
 connections first, then cut into bands:
 
-1. **Infrastructure:** edge roads, sidewalks, tunnels under the roads, elevated
-   highways every fourth row, and ramps from the street into the tunnels
-2. **Massing:** the block is split into lots; each lot gets a building whose height
-   comes from its district (the Slag stays low, corp cores tower)
-3. **Connectors:** catwalks between neighboring buildings
-4. Module fill, dressing and reachability validation come next
+1. **Infrastructure:** a road network built from three jittered lattices:
+   - **local streets** (56 m spacing): district rules decide how far intersections
+     wander, how often streets are missing or diagonal, and how much they bow, so corp
+     cores come out as rough grids and the Slag as a tangle; the whole grid also bends
+     gently over long distances
+   - **arterials** (224 m): wide, sweeping roads that cut across districts
+   - **highways** (768 m): long elevated curves on pillars
+2. **Massing:** lots line both sides of every street, facing it, with a second row
+   behind the frontage that fills block interiors. Lots shrink to clear roads; where
+   lots compete for ground, arterial frontage beats side streets, which beat back lots.
+   Each lot gets a building whose height comes from its district.
+3. **Connectors:** catwalks and skybridges between nearby buildings
+4. Terrain, the undercity, module fill, dressing and reachability validation come next
 
-Every decision is derived from the world seed and the chunk coordinates, so any
-machine builds the same city without talking to its neighbors.
+Every decision is derived from the world seed and coordinates, so any machine builds
+the same city without talking to its neighbors.

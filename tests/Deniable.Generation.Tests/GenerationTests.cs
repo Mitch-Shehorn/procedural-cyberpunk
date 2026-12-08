@@ -1,3 +1,4 @@
+using System.Numerics;
 using Deniable.Generation;
 
 namespace Deniable.Generation.Tests;
@@ -27,6 +28,22 @@ public static class DeterminismTests
             var pb = b.PlanColumn(cx, cz);
             Assert.True(pa.Blocks.SequenceEqual(pb.Blocks), $"column ({cx}, {cz}) differs between generators");
             Assert.Equal(pa.District, pb.District, $"district differs at ({cx}, {cz})");
+        }
+    }
+
+    [Test]
+    public static void GenerationOrderDoesNotMatter()
+    {
+        // Columns planned in opposite orders (so caches warm up differently) must still match.
+        var forward = new CityGenerator(WorldConfig.Default, 77);
+        var backward = new CityGenerator(WorldConfig.Default, 77);
+        var coords = Enumerable.Range(-3, 7).SelectMany(x => Enumerable.Range(-3, 7).Select(z => (x, z))).ToList();
+
+        var first = coords.ToDictionary(c => c, c => forward.PlanColumn(c.x, c.z));
+        coords.Reverse();
+        foreach (var c in coords)
+        {
+            Assert.True(first[c].Blocks.SequenceEqual(backward.PlanColumn(c.x, c.z).Blocks), $"column {c} depends on generation order");
         }
     }
 
@@ -62,48 +79,143 @@ public static class LayoutTests
 {
     private static readonly WorldConfig Config = WorldConfig.Default;
 
+    private static List<BuildingMass> BuildingsIn(CityGenerator gen, int from, int to) =>
+        Enumerable.Range(from, to - from + 1)
+            .SelectMany(x => Enumerable.Range(from, to - from + 1).Select(z => gen.PlanColumn(x, z)))
+            .SelectMany(p => p.Buildings)
+            .ToList();
+
     [Test]
-    public static void BuildingsStayInsideTheirChunkAndDoNotOverlap()
+    public static void BuildingsNeverOverlapEvenAcrossChunkBorders()
+    {
+        foreach (ulong seed in new ulong[] { 99, 2026 })
+        {
+            var buildings = BuildingsIn(new CityGenerator(Config, seed), -3, 3);
+            Assert.True(buildings.Count > 100, $"only {buildings.Count} buildings in a 7x7 chunk area");
+
+            for (int i = 0; i < buildings.Count; i++)
+            for (int j = i + 1; j < buildings.Count; j++)
+            {
+                Assert.True(!buildings[i].Footprint.Overlaps(buildings[j].Footprint),
+                    $"seed {seed}: buildings overlap at {buildings[i].Footprint.Center} and {buildings[j].Footprint.Center}");
+            }
+        }
+    }
+
+    [Test]
+    public static void BuildingsBelongToTheChunkHoldingTheirCenter()
     {
         var gen = new CityGenerator(Config, 99);
-
-        for (int cz = -4; cz <= 4; cz++)
-        for (int cx = -4; cx <= 4; cx++)
+        for (int cz = -2; cz <= 2; cz++)
+        for (int cx = -2; cx <= 2; cx++)
         {
-            var plan = gen.PlanColumn(cx, cz);
-            var lotArea = new Rect2(Config.LotMargin, Config.LotMargin,
-                    Config.ChunkSize - Config.LotMargin, Config.ChunkSize - Config.LotMargin)
-                .Offset(cx * Config.ChunkSize, cz * Config.ChunkSize);
-
-            for (int i = 0; i < plan.Buildings.Count; i++)
+            var chunk = Config.ChunkRect(cx, cz);
+            foreach (var b in gen.PlanColumn(cx, cz).Buildings)
             {
-                var f = plan.Buildings[i].Footprint;
-                Assert.True(f.MinX >= lotArea.MinX && f.MaxX <= lotArea.MaxX && f.MinZ >= lotArea.MinZ && f.MaxZ <= lotArea.MaxZ,
-                    $"building {f} leaves the lot area in column ({cx}, {cz})");
+                Assert.True(chunk.Contains(b.Footprint.Center), $"building at {b.Footprint.Center} is planned by column ({cx}, {cz})");
+            }
+        }
+    }
 
-                for (int j = i + 1; j < plan.Buildings.Count; j++)
+    [Test]
+    public static void BuildingsStayOffStreetsAndOutOfHighwayCorridors()
+    {
+        var gen = new CityGenerator(Config, 31);
+
+        foreach (var b in BuildingsIn(gen, -3, 3))
+        {
+            var near = b.Footprint.Bounds().Expand(30f);
+            foreach (var roadClass in new[] { RoadClass.Local, RoadClass.Arterial, RoadClass.Highway })
+            {
+                foreach (var s in gen.Roads.EdgesNear(near, roadClass).SelectMany(e => e.Segments))
                 {
-                    Assert.True(!f.Overlaps(plan.Buildings[j].Footprint),
-                        $"buildings overlap in column ({cx}, {cz}): {f} and {plan.Buildings[j].Footprint}");
+                    float clearance = s.Width * 0.5f + (roadClass == RoadClass.Highway ? 4f : 0f);
+                    Assert.True(!b.Footprint.IntersectsSegment(s.A, s.B, clearance),
+                        $"building at {b.Footprint.Center} stands on a {roadClass} road");
                 }
             }
         }
     }
 
     [Test]
-    public static void BuildingHeightsSnapToFloorsAndStayUnderTheCeiling()
+    public static void EveryRoadPieceIsBuiltByExactlyOneChunk()
     {
-        var gen = new CityGenerator(Config, 3);
-        float ceiling = Config.BandTop(Config.MaxBand);
+        var gen = new CityGenerator(Config, 5);
+        var owned = new Dictionary<ulong, int>();
 
+        for (int cz = -6; cz <= 6; cz++)
         for (int cx = -6; cx <= 6; cx++)
         {
-            foreach (var b in gen.PlanColumn(cx, cx).Buildings)
+            foreach (var s in gen.PlanColumn(cx, cz).Roads) owned[s.Id] = owned.GetValueOrDefault(s.Id) + 1;
+        }
+
+        Assert.True(owned.Values.All(n => n == 1), "a road piece was built by more than one chunk");
+
+        // Every piece whose midpoint lies in the inner area must be accounted for.
+        var inner = new Rect2(-4 * Config.ChunkSize, -4 * Config.ChunkSize, 4 * Config.ChunkSize, 4 * Config.ChunkSize);
+        foreach (var roadClass in new[] { RoadClass.Local, RoadClass.Arterial, RoadClass.Highway })
+        {
+            foreach (var s in gen.Roads.EdgesNear(inner, roadClass).SelectMany(e => e.Segments))
             {
-                Assert.True(b.Height > 0f && b.Height <= ceiling, $"height {b.Height} out of range");
-                Assert.True(MathF.Abs(b.Height / Config.FloorHeight - MathF.Round(b.Height / Config.FloorHeight)) < 1e-4f,
-                    $"height {b.Height} is not a whole number of floors");
+                if (inner.Contains(s.Midpoint)) Assert.True(owned.ContainsKey(s.Id), $"{roadClass} piece at {s.Midpoint} was never built");
             }
+        }
+    }
+
+    [Test]
+    public static void StreetsRunInManyDirections()
+    {
+        var gen = new CityGenerator(Config, 12);
+        var area = new Rect2(-640f, -640f, 640f, 640f);
+        var headings = gen.Roads.EdgesNear(area, RoadClass.Local)
+            .SelectMany(e => e.Segments)
+            .Select(s => (int)MathF.Round(Heading(s) / 5f))
+            .ToHashSet();
+
+        Assert.True(headings.Count >= 24, $"local streets only use {headings.Count} of 36 five-degree headings");
+    }
+
+    [Test]
+    public static void CorporateStreetsAreMoreGridLikeThanTheSlag()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        var area = new Rect2(-2000f, -2000f, 2000f, 2000f);
+        var deviation = new Dictionary<DistrictType, List<float>>();
+
+        foreach (var edge in gen.Roads.EdgesNear(area, RoadClass.Local))
+        {
+            if (!deviation.TryGetValue(edge.District, out var list)) deviation[edge.District] = list = new List<float>();
+            foreach (var s in edge.Segments)
+            {
+                float h = Heading(s) % 90f;
+                list.Add(MathF.Min(h, 90f - h)); // degrees off the nearest grid axis
+            }
+        }
+
+        Assert.True(deviation.ContainsKey(DistrictType.CorpCore) && deviation.ContainsKey(DistrictType.Slag),
+            "sample area lacks a corp core or the Slag; widen it");
+        float corp = deviation[DistrictType.CorpCore].Average(), slag = deviation[DistrictType.Slag].Average();
+        Assert.True(corp + 4f < slag, $"corp streets average {corp:F1}° off-grid, the Slag {slag:F1}°");
+    }
+
+    [Test]
+    public static void LotSizesVary()
+    {
+        var sizes = BuildingsIn(new CityGenerator(Config, 8), -3, 3)
+            .Select(b => ((int)(b.Footprint.HalfExtents.X * 2f), (int)(b.Footprint.HalfExtents.Y * 2f)))
+            .ToHashSet();
+        Assert.True(sizes.Count >= 40, $"only {sizes.Count} distinct footprint sizes");
+    }
+
+    [Test]
+    public static void BuildingHeightsSnapToFloorsAndStayUnderTheCeiling()
+    {
+        float ceiling = Config.BandTop(Config.MaxBand);
+        foreach (var b in BuildingsIn(new CityGenerator(Config, 3), -2, 2))
+        {
+            Assert.True(b.Height > 0f && b.Height <= ceiling, $"height {b.Height} out of range");
+            Assert.True(MathF.Abs(b.Height / Config.FloorHeight - MathF.Round(b.Height / Config.FloorHeight)) < 1e-4f,
+                $"height {b.Height} is not a whole number of floors");
         }
     }
 
@@ -115,18 +227,15 @@ public static class LayoutTests
         for (int cx = 0; cx < 6; cx++)
         {
             var plan = gen.PlanColumn(cx, 2);
-            float columnVolume = plan.Blocks.Where(b => b.Kind != BlockKind.Ramp).Sum(b => b.Bounds.Volume);
-            int columnRamps = plan.Blocks.Count(b => b.Kind == BlockKind.Ramp);
+            float columnVolume = plan.Blocks.Sum(b => b.Bounds.Volume);
 
             float bandVolume = 0f;
-            int bandRamps = 0;
             for (int band = Config.MinBand; band <= Config.MaxBand; band++)
             {
                 var chunk = gen.BuildChunk(new ChunkCoord(cx, band, 2));
-                bandVolume += chunk.Blocks.Where(b => b.Kind != BlockKind.Ramp).Sum(b => b.Bounds.Volume);
-                bandRamps += chunk.Blocks.Count(b => b.Kind == BlockKind.Ramp);
+                bandVolume += chunk.Blocks.Sum(b => b.Bounds.Volume);
 
-                foreach (var b in chunk.Blocks.Where(b => b.Kind != BlockKind.Ramp))
+                foreach (var b in chunk.Blocks)
                 {
                     Assert.True(b.Bounds.Min.Y >= Config.BandBottom(band) && b.Bounds.Max.Y <= Config.BandTop(band),
                         $"block {b.Bounds} escapes band {band}");
@@ -135,49 +244,37 @@ public static class LayoutTests
 
             Assert.True(MathF.Abs(columnVolume - bandVolume) < columnVolume * 1e-5f,
                 $"band volumes ({bandVolume}) do not add up to the column ({columnVolume})");
-            Assert.Equal(columnRamps, bandRamps, "every ramp should land in exactly one band");
         }
     }
 
     [Test]
-    public static void HighwayDecksMeetAcrossChunkBoundaries()
+    public static void SpawnPointIsOnAStreetAndInTheOpen()
     {
-        var gen = new CityGenerator(Config, 5);
-        int n = Config.HighwayEveryNChunks;
-
-        // A highway runs on the boundary between rows n-1 and n: both sides must carry half a deck.
-        var south = gen.PlanColumn(0, n).Blocks.Count(b => b.Kind == BlockKind.HighwayDeck);
-        var north = gen.PlanColumn(0, n - 1).Blocks.Count(b => b.Kind == BlockKind.HighwayDeck);
-        var neither = gen.PlanColumn(0, n + 1).Blocks.Count(b => b.Kind == BlockKind.HighwayDeck);
-
-        Assert.True(south >= 1, "chunk on the north side of the boundary has no deck");
-        Assert.True(north >= 1, "chunk on the south side of the boundary has no deck");
-        Assert.Equal(0, neither, "chunk away from any highway boundary has a deck");
-    }
-
-    [Test]
-    public static void TunnelAccessCutsAHoleOverItsRamp()
-    {
-        var gen = new CityGenerator(Config, 8);
-        int checkedColumns = 0;
-
-        for (int cx = 0; cx < 30; cx++)
+        foreach (ulong seed in new ulong[] { 1, 1337, 2026 })
         {
-            var plan = gen.PlanColumn(cx, 0);
-            var ramp = plan.Blocks.Where(b => b.Kind == BlockKind.Ramp).ToList();
-            Assert.Equal(plan.HasTunnelAccess ? 1 : 0, ramp.Count, $"ramp count wrong in column {cx}");
-            if (!plan.HasTunnelAccess) continue;
+            var gen = new CityGenerator(Config, seed);
+            var spawn = gen.FindSpawnPoint();
+            var p = new Vector2(spawn.X, spawn.Z);
+            var near = Rect2.Around(p, p, 40f);
 
-            checkedColumns++;
-            var hole = new Rect2(ramp[0].Bounds.Min.X, ramp[0].Bounds.Min.Z, ramp[0].Bounds.Max.X, ramp[0].Bounds.Max.Z);
-            foreach (var slab in plan.Blocks.Where(b => b.Kind is BlockKind.Road or BlockKind.Sidewalk))
+            bool onStreet = gen.Roads.EdgesNear(near, RoadClass.Local).Concat(gen.Roads.EdgesNear(near, RoadClass.Arterial))
+                .SelectMany(e => e.Segments)
+                .Any(s => GeometryMath.DistanceToSegment(p, s.A, s.B) < s.Width * 0.5f);
+            Assert.True(onStreet, $"seed {seed}: spawn {p} is not on a street");
+
+            int cx = (int)MathF.Floor(p.X / Config.ChunkSize), cz = (int)MathF.Floor(p.Y / Config.ChunkSize);
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
             {
-                var top = new Rect2(slab.Bounds.Min.X, slab.Bounds.Min.Z, slab.Bounds.Max.X, slab.Bounds.Max.Z);
-                Assert.True(!top.Overlaps(hole), $"street slab {top} covers the tunnel ramp in column {cx}");
+                foreach (var block in gen.PlanColumn(cx + dx, cz + dz).Blocks)
+                {
+                    if (block.Kind is BlockKind.Building or BlockKind.HighwayPillar)
+                    {
+                        Assert.True(!block.Footprint.Contains(p), $"seed {seed}: spawn {p} is inside a {block.Kind}");
+                    }
+                }
             }
         }
-
-        Assert.True(checkedColumns > 0, "no column in the sample had tunnel access; widen the sample");
     }
 
     [Test]
@@ -195,6 +292,15 @@ public static class LayoutTests
         Assert.Equal(Enum.GetValues<DistrictType>().Length, seen.Count, "some district types never appear");
     }
 
+    private static float Heading(RoadSegment s)
+    {
+        float degrees = MathF.Atan2(s.B.Y - s.A.Y, s.B.X - s.A.X) * 180f / MathF.PI;
+        return ((degrees % 180f) + 180f) % 180f; // a street has no direction: 0-180
+    }
+}
+
+public static class GeometryTests
+{
     [Test]
     public static void RectSubtractCoversEverythingButTheHole()
     {
@@ -205,5 +311,40 @@ public static class LayoutTests
         float area = pieces.Sum(p => p.Width * p.Depth);
         Assert.True(MathF.Abs(area - (100f - 16f)) < 1e-4f, $"pieces cover {area} m², expected 84");
         Assert.True(pieces.All(p => !p.Overlaps(hole)), "a piece overlaps the hole");
+    }
+
+    [Test]
+    public static void OrientedRectanglesOverlapOnlyWhenTheyShouldBe()
+    {
+        var a = new Obb2(Vector2.Zero, new Vector2(5f, 2f), 0f);
+        var touching = new Obb2(new Vector2(10f, 0f), new Vector2(5f, 2f), 0f);
+        var crossing = new Obb2(new Vector2(4f, 0f), new Vector2(5f, 1f), MathF.PI / 2f);
+        var diagonalGap = new Obb2(new Vector2(6.5f, 4.5f), new Vector2(2f, 1f), MathF.PI / 4f);
+
+        Assert.True(!a.Overlaps(touching), "rectangles that share an edge should not overlap");
+        Assert.True(a.Overlaps(crossing) && crossing.Overlaps(a), "a crossing rectangle should overlap, both ways");
+        Assert.True(!a.Overlaps(diagonalGap), "a rotated rectangle beyond the corner should not overlap");
+    }
+
+    [Test]
+    public static void SegmentTestsRespectRotationAndInflation()
+    {
+        var box = new Obb2(Vector2.Zero, new Vector2(4f, 1f), MathF.PI / 4f);
+
+        Assert.True(box.IntersectsSegment(new Vector2(-10f, -10f), new Vector2(10f, 10f), 0f), "segment along the box's axis");
+        Assert.True(!box.IntersectsSegment(new Vector2(-10f, 3f), new Vector2(-3f, 10f), 0f), "segment well beside the box");
+        Assert.True(box.IntersectsSegment(new Vector2(-1f, 2f), new Vector2(1f, 4f), 2f), "segment within the inflation margin");
+    }
+
+    [Test]
+    public static void RoadEdgeSamplingWalksTheCenterline()
+    {
+        var edge = new RoadEdge(1, RoadClass.Local, 8f, DistrictType.Slag,
+            new[] { new Vector2(0f, 0f), new Vector2(10f, 0f), new Vector2(10f, 10f) });
+
+        Assert.True(MathF.Abs(edge.Length - 20f) < 1e-4f, $"length {edge.Length}, expected 20");
+        var (point, tangent) = edge.Sample(15f);
+        Assert.True(Vector2.Distance(point, new Vector2(10f, 5f)) < 1e-4f, $"point at 15 m is {point}");
+        Assert.True(Vector2.Distance(tangent, new Vector2(0f, 1f)) < 1e-4f, $"tangent at 15 m is {tangent}");
     }
 }

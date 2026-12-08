@@ -21,8 +21,17 @@ See README.md for setup and docs/design.md for the design direction.
 - Give each independent decision its own salt in `DeterministicHash.Salt`. Append new
   salts; never renumber existing ones.
 - A generation stage must not read neighboring chunks' generated output. Features that
-  span chunks (roads, tunnels, highways, future megastructures) are decided from
-  coordinates alone, so each chunk can build its own slice.
+  span chunks (roads, highways, future megastructures) are decided from coordinates
+  alone, so each chunk can build its own slice.
+- Ownership: a column builds the road pieces whose midpoints and the buildings whose
+  centers fall inside it (half-open `Rect2.Contains`). Owned geometry may hang over
+  into neighbors; it is never built twice.
+- Cross-border decisions (two lots competing for the same ground) are recomputed by
+  every column that cares, from inputs that depend only on the competitors (cached per
+  street, never per column). The lot-conflict rule runs `ConflictRounds` (odd) rounds;
+  raising it means widening `InfluenceRadius` to match (see the comments there).
+- Caches (columns, road edges, lots per street) must never change results. Tests check
+  this by generating in different orders.
 - `HashIsStableAcrossRuns` holds a golden value. If it fails, the hash changed and
   every seed now makes a different city: treat that as save-breaking.
 
@@ -32,8 +41,12 @@ See README.md for setup and docs/design.md for the design direction.
 - Chunk = 64 m square (X, Z); band = 32 m tall (Y). `ChunkCoord.Y` is the band index.
 - Generation runs in stages, connections first: infrastructure, massing, connectors,
   then (planned) module fill, dressing, validation. Keep new work inside that order.
-- Gray-box output is a list of `Block`s (boxes, plus wedge ramps). New block kinds
-  need a color in `ChunkMeshBuilder.ColorFor` (unknown kinds render magenta).
+- Gray-box output is a list of `Block`s: boxes (plus wedge ramps) turned by `Yaw`
+  around their center. `Obb2` is the matching 2D footprint; `Block.Footprint` and
+  `Obb2.Corners()` are the single source of truth for rotation, and the mesh builder
+  uses them rather than redoing the math. New block kinds need a color in
+  `ChunkMeshBuilder.ColorFor` (unknown kinds render magenta).
+- Enum values in `BlockKind` and salts in `DeterministicHash.Salt` are append-only.
 
 ## Commands
 
@@ -43,6 +56,9 @@ See README.md for setup and docs/design.md for the design direction.
 
 ## Known gaps / next steps
 
+- Planned phases: (2) terraced terrain with retaining walls, stairs and ramps, plus
+  rebuilding the undercity under the new road network; (3) highways that follow
+  terrain, with interchanges. The street-grid tunnels were removed with the old grid.
 - Buildings are solid: catwalks and rooftops are only reachable in noclip. Next:
   external stair towers and doors (vertical cores), then the validation pass.
 - Chunk building runs on the main thread; move `BuildChunk` to worker threads
