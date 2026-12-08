@@ -44,8 +44,9 @@ See README.md for setup and docs/design.md for the design direction.
   ground of 4 m cells, each flat at a 4 m terrace level, computed a chunk-sized block at a
   time. Street height is a function of position alone (`RoadNetwork.StreetHeight`, the
   smooth unterraced ground), so crossing and meeting streets always agree. Cells under a
-  street or its sidewalks are cut or filled to meet the street; terrain yields to
-  streets, never the other way round. Highways have their own height surface
+  street or its sidewalks become paved verges, draped just under the sidewalk
+  (`TerrainMap.VergeDrop`), so the ground slopes with the street instead of stepping;
+  terrain yields to streets, never the other way round. Highways have their own height surface
   (`RoadNetwork.HighwayHeight`: 30 m above the ground averaged over a wide cross).
 - Sloped surfaces are `Block.Rise` shapes: wedges (terrace ramps, flat underneath), sloped
   slabs (`Thickness` > 0: unused for now), and draped slabs (`RampRise.PerCorner`: each top

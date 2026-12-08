@@ -199,7 +199,17 @@ public sealed class CityGenerator
         for (int i = i0; i < i0 + perChunk; i++)
         {
             var cell = Terrain.Cell(i, j);
-            blocks.Add(new Block(Aabb.FromRect(Terrain.CellRect(i, j), Config.TerrainBottom, cell.Top), BlockKind.Ground));
+            var rect = Terrain.CellRect(i, j);
+            if (!cell.UnderRoad)
+            {
+                blocks.Add(new Block(Aabb.FromRect(rect, Config.TerrainBottom, cell.Top), BlockKind.Ground));
+                continue;
+            }
+
+            // Beside a street the ground is a paved verge that slopes with the street (just under
+            // the sidewalk), instead of a flat cell that would step like a staircase along a grade.
+            var square = new Obb2(rect.Center, new Vector2(Config.TerrainCellSize * 0.5f), 0f);
+            blocks.Add(Block.Draped(square, Roads.StreetHeight, -TerrainMap.VergeDrop, cell.Top - Config.TerrainBottom, BlockKind.Sidewalk));
         }
     }
 

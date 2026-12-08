@@ -316,7 +316,7 @@ public static class TerrainTests
             var cell = gen.Terrain.Cell(i, j);
             if (cell.UnderRoad)
             {
-                Assert.True(cell.Top >= -0.31f, $"cell ({i}, {j}) under a road sank to {cell.Top}");
+                Assert.True(cell.Top >= -TerrainMap.VergeDrop - 1e-3f, $"cell ({i}, {j}) under a road sank to {cell.Top}");
                 continue;
             }
 
@@ -356,7 +356,7 @@ public static class TerrainTests
                     var p = Vector2.Lerp(s.A, s.B, t);
                     float road = gen.Roads.StreetHeight(p);
                     float ground = gen.Terrain.SurfaceAt(p.X, p.Y);
-                    Assert.True(ground <= road - 0.1f, $"ground at {ground} rises through a {roadClass} street at {road} ({p})");
+                    Assert.True(ground <= road - 0.04f, $"ground at {ground} rises through a {roadClass} street at {road} ({p})");
                 }
             }
         }

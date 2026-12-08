@@ -50,8 +50,11 @@ public sealed class TerrainMap
 {
     private const int MaxCachedBlocks = 4_000;
 
-    /// <summary>How far below the road surface a cut-down cell sits.</summary>
-    private const float RoadBedDepth = 0.3f;
+    /// <summary>
+    /// How far below the street surface a cell beside or under a street sits. Just under the
+    /// sidewalks (3 cm below the road), so the verge reads as one paved surface with them.
+    /// </summary>
+    public const float VergeDrop = 0.06f;
 
     private readonly WorldConfig _config;
     private readonly Heightfield _heightfield;
@@ -146,11 +149,12 @@ public sealed class TerrainMap
             var center = rect.Center;
             bool underRoad = underStreet[k];
 
-            // Streets are draped over the smooth ground, so under one the cell sits just below
-            // the lowest point of that surface within the cell.
+            // Streets are draped over the smooth ground, so under one the cell's recorded top is just
+            // below the lowest point of that surface within the cell. (It is drawn draped too, as a
+            // paved verge following the street: see CityGenerator.AddTerrain.)
             float top = underRoad
                 ? MathF.Min(MathF.Min(_roads.StreetHeight(new Vector2(rect.MinX, rect.MinZ)), _roads.StreetHeight(new Vector2(rect.MaxX, rect.MinZ))),
-                      MathF.Min(_roads.StreetHeight(new Vector2(rect.MinX, rect.MaxZ)), _roads.StreetHeight(new Vector2(rect.MaxX, rect.MaxZ)))) - RoadBedDepth
+                      MathF.Min(_roads.StreetHeight(new Vector2(rect.MinX, rect.MaxZ)), _roads.StreetHeight(new Vector2(rect.MaxX, rect.MaxZ)))) - VergeDrop
                 : _heightfield.Level(center.X, center.Y);
             cells[k] = new TerrainCell(i0 + di, j0 + dj, top, underRoad);
         }
