@@ -1,2 +1,71 @@
-# procedural-cyberpunk
-Development of a generative cyberpunk world.
+# Deniable — procedural cyberpunk city
+
+A first-person game set in Kaivon, an endless, procedurally generated cyberpunk city that
+stacks from a deep undercity up to skyscraper crowns. This repo currently holds the
+**gray-box prototype**: walk or fly through a generated city of roads, tunnels, highways,
+buildings and catwalks to see whether the generator makes a place worth exploring.
+
+## Getting started
+
+1. Install **Godot 4.7 or newer, .NET edition** (the plain build cannot run C#).
+2. Install the **.NET 8 SDK** (or newer).
+3. Install Git LFS once per machine: `git lfs install`.
+4. Open `game/project.godot` in Godot and press **F5**.
+
+If your Godot version is not 4.7.2, change the version in the first line of
+`game/Deniable.csproj` (`Godot.NET.Sdk/4.7.2`) to match your editor.
+
+### Controls
+
+| Key | Action |
+| --- | --- |
+| WASD | Move |
+| Mouse | Look |
+| Shift | Sprint (3× speed when flying) |
+| Space | Jump, or fly up in noclip |
+| Ctrl | Fly down in noclip |
+| N | Toggle noclip |
+| Esc | Free or capture the mouse |
+| F3 | Toggle the debug readout |
+
+Change the world seed on the `World` node (`WorldStreamer.WorldSeed`).
+
+## Layout
+
+```
+game/                          Godot project: scenes, scripts, assets
+  scripts/WorldStreamer.cs     loads and frees chunks around the player
+  scripts/ChunkMeshBuilder.cs  gray-box blocks -> meshes + collision
+  scripts/PlayerController.cs  first-person walk + noclip
+src/Deniable.Generation/       engine-free city generator (no Godot types)
+tests/Deniable.Generation.Tests/  determinism and layout tests
+docs/                          design notes
+```
+
+The generator lives outside the Godot project on purpose: it can be tested in
+milliseconds without the editor, and it can later run on a headless co-op server.
+
+## Running the tests
+
+```
+dotnet run --project tests/Deniable.Generation.Tests
+```
+
+The runner has no package dependencies and exits non-zero on failure. GitHub Actions
+runs it on every push and pull request.
+
+## How the city is generated
+
+The world is split into 64 m chunks, and each chunk into 32 m vertical **bands**
+(band -1 is the undercity, band 0 starts at street level). Each chunk column is planned
+connections first, then cut into bands:
+
+1. **Infrastructure:** edge roads, sidewalks, tunnels under the roads, elevated
+   highways every fourth row, and ramps from the street into the tunnels
+2. **Massing:** the block is split into lots; each lot gets a building whose height
+   comes from its district (the Slag stays low, corp cores tower)
+3. **Connectors:** catwalks between neighboring buildings
+4. Module fill, dressing and reachability validation come next
+
+Every decision is derived from the world seed and the chunk coordinates, so any
+machine builds the same city without talking to its neighbors.

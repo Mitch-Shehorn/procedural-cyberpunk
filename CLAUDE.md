@@ -1,0 +1,51 @@
+# Deniable: notes for AI assistants
+
+First-person procedural cyberpunk city in Godot 4 (.NET, C#). The current goal is a
+gray-box prototype: an endless, dense, multi-level city that is fun to walk through.
+See README.md for setup and docs/design.md for the design direction.
+
+## Layout and boundaries
+
+- `src/Deniable.Generation/`: the city generator. **No Godot types here, ever.** It must
+  build and test without the Godot SDK, and may later run on a headless co-op server.
+- `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
+  collision; they hold no generation rules.
+- `tests/Deniable.Generation.Tests/`: a dependency-free test runner. Add a public
+  static method marked `[Test]` and it is picked up automatically.
+
+## Determinism rules (co-op depends on these)
+
+- Every world decision derives from `WorldSeed` and coordinates through
+  `DeterministicHash` and `Rng`. Never use `System.Random`, `System.HashCode`,
+  `Guid`, time, or iteration order of hash-based collections to shape the world.
+- Give each independent decision its own salt in `DeterministicHash.Salt`. Append new
+  salts; never renumber existing ones.
+- A generation stage must not read neighboring chunks' generated output. Features that
+  span chunks (roads, tunnels, highways, future megastructures) are decided from
+  coordinates alone, so each chunk can build its own slice.
+- `HashIsStableAcrossRuns` holds a golden value. If it fails, the hash changed and
+  every seed now makes a different city: treat that as save-breaking.
+
+## Conventions
+
+- Units are meters. Y is up, street level is y = 0, the undercity is negative.
+- Chunk = 64 m square (X, Z); band = 32 m tall (Y). `ChunkCoord.Y` is the band index.
+- Generation runs in stages, connections first: infrastructure, massing, connectors,
+  then (planned) module fill, dressing, validation. Keep new work inside that order.
+- Gray-box output is a list of `Block`s (boxes, plus wedge ramps). New block kinds
+  need a color in `ChunkMeshBuilder.ColorFor` (unknown kinds render magenta).
+
+## Commands
+
+- Tests: `dotnet run --project tests/Deniable.Generation.Tests`
+- The Godot project builds from the editor (or `dotnet build game/Deniable.sln`
+  with the Godot .NET SDK available).
+
+## Known gaps / next steps
+
+- Buildings are solid: catwalks and rooftops are only reachable in noclip. Next:
+  external stair towers and doors (vertical cores), then the validation pass.
+- Chunk building runs on the main thread; move `BuildChunk` to worker threads
+  (one `CityGenerator` per thread) when it starts to hitch.
+- Large worlds will need floating-origin shifting to avoid float precision jitter.
+- Deep undercity (subway, band -2 and below) is not generated yet.

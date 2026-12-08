@@ -1,0 +1,25 @@
+# Godot
+.godot/
+*.translation
+export/
+builds/
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# IDEs
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Blender backups
+*.blend1
+*.blend2
+
+# OS
+.DS_Store
+Thumbs.db
