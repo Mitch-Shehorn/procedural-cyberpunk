@@ -22,6 +22,7 @@ Image names say what they show:
 | 05 | 2026-12-07 | [Flush street crossings](2026-12-07-05-flush-street-crossings/) | #6 |
 | 06 | 2026-12-07 | [Highway junctions](2026-12-07-06-highway-junctions/) | #6 |
 | 07 | 2026-12-07 | [Street verges and undercity entrances](2026-12-07-07-street-verges-and-entrances/) | #6, #7 |
+| 08 | 2026-12-07 | [Performance refactor](2026-12-07-08-performance-refactor/) | #9 |
 
 To add an entry, make the next numbered folder, drop the images in with the naming above,
 add a short README, and add a row to this table.
