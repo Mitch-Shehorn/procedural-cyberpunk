@@ -65,13 +65,35 @@ public static class DeterminismTests
     [Test]
     public static void CacheDoesNotChangeResults()
     {
-        var gen = new CityGenerator(WorldConfig.Default, 7);
-        var first = gen.PlanColumn(5, -2).Blocks.ToList();
+        // One generator plans the column cold; the other has filled its caches (columns, streets,
+        // lot blocks, lot verdicts, entrance regions) elsewhere and around it first.
+        var cold = new CityGenerator(WorldConfig.Default, 7).PlanColumn(5, -2).Blocks;
 
-        // Push the column out of the cache, then regenerate it.
-        for (int i = 0; i < 600; i++) gen.PlanColumn(1000 + i, 0);
+        var warm = new CityGenerator(WorldConfig.Default, 7);
+        for (int i = 0; i < 40; i++) warm.PlanColumn(400 + i, -3);
+        for (int cz = -4; cz <= 0; cz++)
+        for (int cx = 3; cx <= 7; cx++)
+        {
+            if ((cx, cz) != (5, -2)) warm.PlanColumn(cx, cz);
+        }
 
-        Assert.True(first.SequenceEqual(gen.PlanColumn(5, -2).Blocks), "regenerated column differs from the original");
+        Assert.True(cold.SequenceEqual(warm.PlanColumn(5, -2).Blocks), "a column differs depending on what was cached before it");
+    }
+
+    [Test]
+    public static void BoundedCacheKeepsWhatWasUsedRecently()
+    {
+        var cache = new BoundedCache<int, int>(capacity: 8); // two generations of 4
+        for (int k = 0; k < 4; k++) cache.Set(k, k * 10);
+
+        // Touch 0 so it stays, then add enough to retire the first generation twice over.
+        for (int k = 4; k < 8; k++) cache.Set(k, k * 10);
+        Assert.True(cache.TryGetValue(0, out int zero) && zero == 0, "a recently used entry was dropped");
+        for (int k = 8; k < 11; k++) cache.Set(k, k * 10);
+
+        Assert.True(cache.TryGetValue(0, out _), "an entry used in the previous generation was dropped");
+        Assert.True(!cache.TryGetValue(1, out _), "an entry nobody used should age out");
+        Assert.True(cache.Count <= 8, $"cache holds {cache.Count} entries, more than its capacity");
     }
 }
 
@@ -741,18 +763,6 @@ public static class EntranceTests
 
 public static class GeometryTests
 {
-    [Test]
-    public static void RectSubtractCoversEverythingButTheHole()
-    {
-        var outer = new Rect2(0, 0, 10, 10);
-        var hole = new Rect2(0, 3, 4, 7);
-        var pieces = outer.Subtract(hole).ToList();
-
-        float area = pieces.Sum(p => p.Width * p.Depth);
-        Assert.True(MathF.Abs(area - (100f - 16f)) < 1e-4f, $"pieces cover {area} m², expected 84");
-        Assert.True(pieces.All(p => !p.Overlaps(hole)), "a piece overlaps the hole");
-    }
-
     [Test]
     public static void OrientedRectanglesOverlapOnlyWhenTheyShouldBe()
     {

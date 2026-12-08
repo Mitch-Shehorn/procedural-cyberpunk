@@ -59,7 +59,7 @@ public sealed class TerrainMap
     private readonly WorldConfig _config;
     private readonly Heightfield _heightfield;
     private readonly RoadNetwork _roads;
-    private readonly Dictionary<(int, int), TerrainCell[]> _blocks = new();
+    private readonly BoundedCache<(int, int), TerrainCell[]> _blocks = new(MaxCachedBlocks);
 
     public TerrainMap(WorldConfig config, Heightfield heightfield, RoadNetwork roads)
     {
@@ -88,9 +88,7 @@ public sealed class TerrainMap
         int bi = FloorDiv(i, perChunk), bj = FloorDiv(j, perChunk);
         if (!_blocks.TryGetValue((bi, bj), out var block))
         {
-            block = ComputeBlock(bi, bj);
-            if (_blocks.Count >= MaxCachedBlocks) _blocks.Clear();
-            _blocks[(bi, bj)] = block;
+            block = _blocks.Set((bi, bj), ComputeBlock(bi, bj));
         }
 
         return block[(j - bj * perChunk) * perChunk + (i - bi * perChunk)];

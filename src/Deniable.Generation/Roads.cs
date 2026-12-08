@@ -107,7 +107,7 @@ public sealed class RoadNetwork
     private readonly Heightfield _heightfield;
     private readonly ulong _warpSeedX;
     private readonly ulong _warpSeedZ;
-    private readonly Dictionary<(RoadClass, int Dir, int I, int J), RoadEdge?> _edgeCache = new();
+    private readonly BoundedCache<(RoadClass, int Dir, int I, int J), RoadEdge?> _edgeCache = new(MaxCachedEdges);
 
     public RoadNetwork(WorldConfig config, ulong seed, DistrictMap districts, Heightfield heightfield)
     {
@@ -144,10 +144,7 @@ public sealed class RoadNetwork
         var key = (roadClass, dir, i, j);
         if (_edgeCache.TryGetValue(key, out var cached)) return cached;
 
-        var edge = BuildEdge(roadClass, dir, i, j);
-        if (_edgeCache.Count >= MaxCachedEdges) _edgeCache.Clear();
-        _edgeCache[key] = edge;
-        return edge;
+        return _edgeCache.Set(key, BuildEdge(roadClass, dir, i, j));
     }
 
     private RoadEdge? BuildEdge(RoadClass roadClass, int dir, int i, int j)
