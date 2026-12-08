@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using Deniable.Generation;
 using Godot;
-using NVector3 = System.Numerics.Vector3;
 
 namespace Deniable;
 
@@ -48,68 +47,53 @@ public static class ChunkMeshBuilder
     }
 
     /// <summary>
-    /// A box whose top corners can sit at different heights: a plain box when all
-    /// corners are high, a wedge (ramp) when one side is low.
+    /// A block as a solid with four footprint corners, each with its own top and underside
+    /// height: a box, a wedge (ramp) or a sloped slab (road on a grade). The heights come
+    /// from the generator (<see cref="Block.TopAt"/>, <see cref="Block.BottomAt"/>).
     /// </summary>
     private static void AddPrism(SurfaceTool tool, Block block)
     {
-        NVector3 min = block.Bounds.Min, max = block.Bounds.Max;
-
         // Footprint corners from the generator (already turned by the block's yaw), in local
         // order: (-x,-z), (+x,-z), (+x,+z), (-x,+z). Using the generator's own math keeps
-        // the rendered rotation identical to the one the layout rules were checked against.
+        // the rendered shape identical to the one the layout rules were checked against.
         var footprint = block.Footprint;
         var corners = footprint.Corners();
         var center = new Vector3(footprint.Center.X, 0f, footprint.Center.Y);
 
-        var topY = new float[4];
-        for (int i = 0; i < 4; i++) topY[i] = TopHeight(block.Rise, i, min.Y, max.Y);
+        Vector3 Bottom(int i) => new(corners[i].X, block.BottomAt(i), corners[i].Y);
+        Vector3 Top(int i) => new(corners[i].X, block.TopAt(i), corners[i].Y);
+        bool HasHeight(int i) => block.TopAt(i) - block.BottomAt(i) > 1e-4f;
 
-        Vector3 Bottom(int i) => new(corners[i].X, min.Y, corners[i].Y);
-        Vector3 Top(int i) => new(corners[i].X, topY[i], corners[i].Y);
+        // Underside (sloped for slabs); its normal always points down.
+        var bottomNormal = (Bottom(2) - Bottom(0)).Cross(Bottom(1) - Bottom(3)).Normalized();
+        if (bottomNormal.Y > 0f) bottomNormal = -bottomNormal;
+        AddQuad(tool, bottomNormal, Bottom(0), Bottom(1), Bottom(2), Bottom(3));
 
-        // Bottom face.
-        AddQuad(tool, Vector3.Down, Bottom(0), Bottom(1), Bottom(2), Bottom(3));
-
-        // Top face (sloped for ramps); its normal always points up.
+        // Top (sloped for ramps and slabs); its normal always points up.
         var topNormal = (Top(2) - Top(0)).Cross(Top(1) - Top(3)).Normalized();
         if (topNormal.Y < 0f) topNormal = -topNormal;
         AddQuad(tool, topNormal, Top(0), Top(1), Top(2), Top(3));
 
-        // Four sides. A side with both top corners low has no height and is skipped.
+        // Four sides. A side with no height at either corner (a wedge's thin edge) is skipped.
         for (int i = 0; i < 4; i++)
         {
             int j = (i + 1) % 4;
-            bool highI = topY[i] > min.Y, highJ = topY[j] > min.Y;
-            if (!highI && !highJ) continue;
+            bool tallI = HasHeight(i), tallJ = HasHeight(j);
+            if (!tallI && !tallJ) continue;
 
             // Outward normal: from the footprint's center toward this side, flattened.
             var sideMid = (Bottom(i) + Bottom(j)) * 0.5f;
             var outward = (new Vector3(sideMid.X, 0f, sideMid.Z) - center).Normalized();
 
-            if (highI && highJ)
+            if (tallI && tallJ)
             {
                 AddQuad(tool, outward, Bottom(i), Bottom(j), Top(j), Top(i));
             }
             else
             {
-                AddTriangle(tool, outward, Bottom(i), Bottom(j), highI ? Top(i) : Top(j));
+                AddTriangle(tool, outward, Bottom(i), Bottom(j), tallI ? Top(i) : Top(j));
             }
         }
-    }
-
-    /// <summary>Top height at footprint corner <paramref name="corner"/> (local order -x-z, +x-z, +x+z, -x+z).</summary>
-    private static float TopHeight(RampRise rise, int corner, float minY, float maxY)
-    {
-        bool high = rise switch
-        {
-            RampRise.TowardNegativeZ => corner is 0 or 1,
-            RampRise.TowardPositiveZ => corner is 2 or 3,
-            RampRise.TowardNegativeX => corner is 0 or 3,
-            RampRise.TowardPositiveX => corner is 1 or 2,
-            _ => true,
-        };
-        return high ? maxY : minY;
     }
 
     private static void AddQuad(SurfaceTool tool, Vector3 normal, Vector3 a, Vector3 b, Vector3 c, Vector3 d)

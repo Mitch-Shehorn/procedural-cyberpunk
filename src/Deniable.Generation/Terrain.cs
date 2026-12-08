@@ -40,14 +40,14 @@ public sealed class Heightfield
 
 /// <summary>
 /// The built ground: square cells, each flat at a terrace level, so neighboring cells at
-/// different levels meet at retaining walls. Where a road passes, the cells under it are
-/// cut down below the road surface, so the road runs in a cutting through higher ground
-/// (or on an embankment over lower ground). Pure function of position; cached.
+/// different levels meet at retaining walls. Where a street passes, the cells under it and
+/// its sidewalks are cut or filled to meet it, so streets run through cuttings on hillsides
+/// and over fill in dips. Pure function of position; cached.
 /// Not thread-safe, like <see cref="CityGenerator"/>.
 /// </summary>
 public sealed class TerrainMap
 {
-    private const int MaxCachedCells = 200_000;
+    private const int MaxCachedBlocks = 4_000;
 
     /// <summary>How far below the road surface a cut-down cell sits.</summary>
     private const float RoadBedDepth = 0.3f;
@@ -55,7 +55,7 @@ public sealed class TerrainMap
     private readonly WorldConfig _config;
     private readonly Heightfield _heightfield;
     private readonly RoadNetwork _roads;
-    private readonly Dictionary<(int, int), TerrainCell> _cells = new();
+    private readonly Dictionary<(int, int), TerrainCell[]> _blocks = new();
 
     public TerrainMap(WorldConfig config, Heightfield heightfield, RoadNetwork roads)
     {
@@ -80,33 +80,98 @@ public sealed class TerrainMap
 
     public TerrainCell Cell(int i, int j)
     {
-        if (_cells.TryGetValue((i, j), out var cached)) return cached;
+        int perChunk = CellsPerChunk;
+        int bi = FloorDiv(i, perChunk), bj = FloorDiv(j, perChunk);
+        if (!_blocks.TryGetValue((bi, bj), out var block))
+        {
+            block = ComputeBlock(bi, bj);
+            if (_blocks.Count >= MaxCachedBlocks) _blocks.Clear();
+            _blocks[(bi, bj)] = block;
+        }
 
-        var rect = CellRect(i, j);
-        var center = rect.Center;
-        float top = _heightfield.Level(center.X, center.Y);
-        bool underRoad = false;
+        return block[(j - bj * perChunk) * perChunk + (i - bi * perChunk)];
+    }
 
-        // Cut the cell down under any street crossing it, to just below the street's lowest point there.
-        var cellBox = new Obb2(center, new Vector2(CellSize * 0.5f), 0f);
+    private int CellsPerChunk => (int)(_config.ChunkSize / CellSize);
+
+    /// <summary>
+    /// All cells of one chunk-sized block at once (one road lookup for the whole block).
+    /// Where a street (with its sidewalks) covers a cell, the ground meets the street's
+    /// lowest point within the cell: cut down on a hillside, filled up over a dip.
+    /// </summary>
+    private TerrainCell[] ComputeBlock(int bi, int bj)
+    {
+        int n = CellsPerChunk;
+        int i0 = bi * n, j0 = bj * n;
+        var area = new Rect2(i0 * CellSize, j0 * CellSize, (i0 + n) * CellSize, (j0 + n) * CellSize);
+        var streetLow = new float[n * n];
+        Array.Fill(streetLow, float.MaxValue);
+
         foreach (var roadClass in new[] { RoadClass.Local, RoadClass.Arterial })
         {
-            foreach (var edge in _roads.EdgesNear(rect, roadClass))
+            foreach (var edge in _roads.EdgesNear(area.Expand(16f), roadClass))
             {
+                float reach = edge.Width * 0.5f + _config.StreetSetback;
                 foreach (var s in edge.Segments)
                 {
-                    if (!s.Bounds.Overlaps(rect) || !cellBox.IntersectsSegment(s.A, s.B, s.Width * 0.5f)) continue;
+                    // End pieces also cover the round pad at their intersection (its corners reach 2% past its radius).
+                    bool atJunction = s.Index == 0 || s.Index == edge.Segments.Count - 1;
+                    var paved = atJunction
+                        ? Obb2.AlongSegment(s.A, s.B, reach * 1.03f, reach * 1.03f)
+                        : Obb2.AlongSegment(s.A, s.B, reach, 0f);
 
-                    underRoad = true;
-                    top = MathF.Min(top, MathF.Min(s.YA, s.YB) - RoadBedDepth);
+                    var bounds = paved.Bounds();
+                    if (!bounds.Overlaps(area)) continue;
+
+                    int ci0 = Math.Max(i0, (int)MathF.Floor(bounds.MinX / CellSize)), ci1 = Math.Min(i0 + n - 1, (int)MathF.Floor(bounds.MaxX / CellSize));
+                    int cj0 = Math.Max(j0, (int)MathF.Floor(bounds.MinZ / CellSize)), cj1 = Math.Min(j0 + n - 1, (int)MathF.Floor(bounds.MaxZ / CellSize));
+                    for (int cj = cj0; cj <= cj1; cj++)
+                    for (int ci = ci0; ci <= ci1; ci++)
+                    {
+                        var cellBox = new Obb2(CellRect(ci, cj).Center, new Vector2(CellSize * 0.5f), 0f);
+                        if (!paved.Overlaps(cellBox, tolerance: 0f)) continue;
+
+                        int k = (cj - j0) * n + (ci - i0);
+                        streetLow[k] = MathF.Min(streetLow[k], LowestAlong(s, cellBox));
+                    }
                 }
             }
         }
 
-        var cell = new TerrainCell(i, j, top, underRoad);
-        if (_cells.Count >= MaxCachedCells) _cells.Clear();
-        _cells[(i, j)] = cell;
-        return cell;
+        var cells = new TerrainCell[n * n];
+        for (int dj = 0; dj < n; dj++)
+        for (int di = 0; di < n; di++)
+        {
+            int k = dj * n + di;
+            var center = CellRect(i0 + di, j0 + dj).Center;
+            bool underRoad = streetLow[k] < float.MaxValue;
+            float top = underRoad ? streetLow[k] - RoadBedDepth : _heightfield.Level(center.X, center.Y);
+            cells[k] = new TerrainCell(i0 + di, j0 + dj, top, underRoad);
+        }
+
+        return cells;
+    }
+
+    private static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
+
+    /// <summary>The street's lowest surface height over the stretch of it that runs alongside the cell.</summary>
+    private static float LowestAlong(RoadSegment s, Obb2 cell)
+    {
+        var axis = s.B - s.A;
+        float lengthSquared = axis.LengthSquared();
+        if (lengthSquared < 1e-6f) return MathF.Min(s.YA, s.YB);
+
+        float tMin = 1f, tMax = 0f;
+        foreach (var corner in cell.Corners())
+        {
+            float t = Math.Clamp(Vector2.Dot(corner - s.A, axis) / lengthSquared, 0f, 1f);
+            tMin = MathF.Min(tMin, t);
+            tMax = MathF.Max(tMax, t);
+        }
+
+        // Heights vary linearly along the piece, so the lowest is at one end of that stretch.
+        float hMin = s.YA + (s.YB - s.YA) * tMin, hMax = s.YA + (s.YB - s.YA) * tMax;
+        return MathF.Min(hMin, hMax);
     }
 
     /// <summary>Lowest and highest ground under a footprint.</summary>

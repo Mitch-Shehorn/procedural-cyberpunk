@@ -363,6 +363,72 @@ public static class TerrainTests
     }
 
     [Test]
+    public static void CrossingStreetsMeetAtTheSameHeight()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        var area = new Rect2(-800f, -800f, 800f, 800f);
+        var locals = gen.Roads.EdgesNear(area, RoadClass.Local).SelectMany(e => e.Segments).ToList();
+        var arterials = gen.Roads.EdgesNear(area, RoadClass.Arterial).SelectMany(e => e.Segments).ToList();
+        int crossings = 0;
+        float worst = 0f;
+
+        foreach (var a in arterials)
+        foreach (var l in locals)
+        {
+            if (!a.Bounds.Overlaps(l.Bounds) || !TryCross(a, l, out float ta, out float tl)) continue;
+
+            crossings++;
+            float ha = a.YA + (a.YB - a.YA) * ta, hl = l.YA + (l.YB - l.YA) * tl;
+            worst = MathF.Max(worst, MathF.Abs(ha - hl));
+        }
+
+        Assert.True(crossings > 10, $"only {crossings} street crossings in the sample");
+        Assert.True(worst < 0.25f, $"crossing streets differ by up to {worst:F2} m where they meet");
+
+        static bool TryCross(RoadSegment p, RoadSegment q, out float tp, out float tq)
+        {
+            var r = p.B - p.A;
+            var d = q.B - q.A;
+            float denominator = r.X * d.Y - r.Y * d.X;
+            tp = tq = 0f;
+            if (MathF.Abs(denominator) < 1e-6f) return false;
+
+            var w = q.A - p.A;
+            tp = (w.X * d.Y - w.Y * d.X) / denominator;
+            tq = (w.X * r.Y - w.Y * r.X) / denominator;
+            return tp is >= 0f and <= 1f && tq is >= 0f and <= 1f;
+        }
+    }
+
+    [Test]
+    public static void StreetSlabsReachTheGroundBeneathThem()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        int samples = 0;
+        for (int cz = -5; cz <= 5; cz++)
+        for (int cx = -5; cx <= 5; cx++)
+        {
+            foreach (var s in gen.PlanColumn(cx, cz).Roads.Where(r => r.Class != RoadClass.Highway))
+            {
+                var direction = Vector2.Normalize(s.B - s.A);
+                var side = GeometryMath.Perpendicular(direction) * (s.Width * 0.5f + Config.StreetSetback - 0.1f);
+                foreach (float t in new[] { 0.1f, 0.5f, 0.9f })
+                foreach (var offset in new[] { side, -side, Vector2.Zero })
+                {
+                    var p = Vector2.Lerp(s.A, s.B, t) + offset;
+                    float underside = s.YA + (s.YB - s.YA) * t - 5f;
+                    float ground = gen.Terrain.SurfaceAt(p.X, p.Y);
+                    samples++;
+                    Assert.True(ground >= underside - 1e-3f,
+                        $"gap of {underside - ground:F2} m under a street slab at {p} (street {s.YA:F1}-{s.YB:F1}, ground {ground:F1})");
+                }
+            }
+        }
+
+        Assert.True(samples > 100, "too few street samples");
+    }
+
+    [Test]
     public static void StreetsClimbAtWalkableGrades()
     {
         var gen = new CityGenerator(Config, 2026);
@@ -455,8 +521,6 @@ public static class TerrainTests
             foreach (var r in gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind == BlockKind.Ramp))
             {
                 ramps++;
-                var c = r.Bounds.Center;
-                var (i, j) = gen.Terrain.CellAt(c.X, c.Z);
                 var (di, dj) = r.Rise switch
                 {
                     RampRise.TowardPositiveZ => (0, 1),
@@ -465,6 +529,12 @@ public static class TerrainTests
                     _ => (-1, 0),
                 };
 
+                // The upper of the ramp's two cells is the one nearer the next terrace.
+                float cell = Config.TerrainCellSize;
+                var c = r.Bounds.Center;
+                var (i, j) = gen.Terrain.CellAt(c.X + di * cell * 0.5f, c.Z + dj * cell * 0.5f);
+                var run = r.Bounds.Size;
+                Assert.True(MathF.Abs(MathF.Max(run.X, run.Z) - 2f * cell) < 1e-3f, $"ramp run is {MathF.Max(run.X, run.Z)} m, not two cells");
                 Assert.True(MathF.Abs(r.Bounds.Min.Y - gen.Terrain.Cell(i, j).Top) < 1e-3f, "ramp does not start on its cell");
                 Assert.True(MathF.Abs(r.Bounds.Max.Y - gen.Terrain.Cell(i + di, j + dj).Top) < 1e-3f, "ramp does not reach the next terrace");
             }

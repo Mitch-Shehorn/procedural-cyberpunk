@@ -41,11 +41,17 @@ See README.md for setup and docs/design.md for the design direction.
   to 64 m. The undercity will live at fixed depths below 0.
 - Chunk = 64 m square (X, Z); band = 32 m tall (Y). `ChunkCoord.Y` is the band index.
 - Terrain: `Heightfield` is the natural ground (pure noise); `TerrainMap` is the built
-  ground of 8 m cells, each flat at a 4 m terrace level, cut down under streets. Roads get
-  heights from `Heightfield` levels at their intersections and climb at a steady grade
-  between them; terrain cells then yield to the roads, never the other way round.
-- Sloped surfaces (roads, decks, terrace ramps) are wedge blocks (`Block.Rise`). Wedges are
-  never cut at band boundaries; they belong to the band holding their base.
+  ground of 4 m cells, each flat at a 4 m terrace level, computed a chunk-sized block at a
+  time. Street height is a function of position alone (`RoadNetwork.StreetHeight`, the
+  smooth unterraced ground), so crossing and meeting streets always agree. Cells under a
+  street or its sidewalks are cut or filled to meet the street; terrain yields to
+  streets, never the other way round. Highways keep their own steady grades.
+- Sloped surfaces are `Block.Rise` shapes: wedges (terrace ramps, flat underneath) and
+  sloped slabs (`Thickness` > 0: streets, sidewalks, decks). `Block.TopAt` / `BottomAt`
+  give every corner's heights; the mesh builder uses them. Sloped shapes are never cut
+  at band boundaries; they belong to the band holding their base.
+- Intersections get one 16-sided pad each (eight strips, see `AddRoundPad`), deduplicated
+  per junction point; streets meeting there computed that point identically.
 - Generation runs in stages, connections first: infrastructure, massing, connectors,
   then (planned) module fill, dressing, validation. Keep new work inside that order.
 - Gray-box output is a list of `Block`s: boxes (plus wedge ramps) turned by `Yaw`

@@ -37,7 +37,7 @@ public sealed record WorldConfig
     public float HighwayDeckHeight { get; init; } = 30f;
 
     /// <summary>Terrain is built from square cells of this size, each flat at one terrace level.</summary>
-    public float TerrainCellSize { get; init; } = 8f;
+    public float TerrainCellSize { get; init; } = 4f;
 
     /// <summary>Terraces step by this much: one building floor.</summary>
     public float TerraceStep { get; init; } = 4f;

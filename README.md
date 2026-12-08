@@ -61,7 +61,7 @@ The world is split into 64 m chunks, and each chunk into 32 m vertical **bands**
 connections first, then cut into bands:
 
 1. **Infrastructure:** terraced ground first: hills from seeded noise, stepped into 4 m
-   terraces on an 8 m grid, never below street level (y = 0). Then a road network built
+   terraces on a 4 m grid, never below street level (y = 0). Then a road network built
    from three jittered lattices:
    - **local streets** (56 m spacing): district rules decide how far intersections
      wander, how often streets are missing or diagonal, and how much they bow, so corp
@@ -71,9 +71,10 @@ connections first, then cut into bands:
    - **highways** (768 m): long elevated curves on pillars, riding about 30 m above the
      ground and never dead-ending
 
-   Roads take their height from the terrace at each intersection and climb steadily
-   between them; the ground is cut down wherever a road passes, leaving retaining walls
-   along streets that run through hillsides.
+   Streets follow the smooth shape of the hills (so crossing streets always meet at the
+   same height), as slabs with sidewalks and a round pad at every intersection. The
+   ground is cut or filled to meet them, leaving retaining walls where streets run
+   through hillsides.
 2. **Massing:** lots line both sides of every street, facing it, with a second row
    behind the frontage that fills block interiors. Lots shrink to clear roads; where
    lots compete for ground, arterial frontage beats side streets, which beat back lots.

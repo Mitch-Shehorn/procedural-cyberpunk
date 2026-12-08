@@ -190,9 +190,6 @@ public sealed class CityGenerator
 
     // ---- 1. Infrastructure ------------------------------------------------
 
-    /// <summary>How deep a road's bed reaches below its surface (an embankment over low ground).</summary>
-    private const float RoadBedDepth = 6f;
-
     private void AddTerrain(List<Block> blocks, Rect2 chunk)
     {
         var (i0, j0) = Terrain.CellAt(chunk.MinX, chunk.MinZ);
@@ -206,8 +203,20 @@ public sealed class CityGenerator
         }
     }
 
-    private static void AddStreets(List<Block> blocks, List<RoadSegment> owned, Rect2 chunk, List<RoadEdge> streets)
+    /// <summary>
+    /// How thick a street slab is. It reaches down past the ground under any part of the
+    /// street (terrain cells meet the street's lowest point within them), so no gap shows.
+    /// </summary>
+    private const float StreetSlabThickness = 5f;
+
+    /// <summary>The sidewalk sits a hair below the road so the two never flicker; too small to trip on.</summary>
+    private const float SidewalkDrop = 0.03f;
+
+    private void AddStreets(List<Block> blocks, List<RoadSegment> owned, Rect2 chunk, List<RoadEdge> streets)
     {
+        float setback = Config.StreetSetback;
+        var junctions = new List<(Vector2 Point, float Height, float Width)>();
+
         foreach (var edge in streets)
         {
             foreach (var segment in edge.Segments)
@@ -215,38 +224,74 @@ public sealed class CityGenerator
                 if (!chunk.Contains(segment.Midpoint)) continue;
 
                 owned.Add(segment);
-                AddSlopedSurface(blocks, segment, RoadBedDepth, BlockKind.Road, flatExtension: segment.Width * 0.5f);
+                float half = segment.Width * 0.5f;
+                AddSlab(blocks, segment, half + setback, -SidewalkDrop, StreetSlabThickness, 0.5f, BlockKind.Sidewalk);
+                AddSlab(blocks, segment, half, RoadSurfaceTop, StreetSlabThickness, 0.5f, BlockKind.Road);
             }
 
-            // A flat pad at each end, level with the intersection, so roads at different grades meet cleanly.
-            AddJunctionPad(blocks, chunk, edge.Points[0], edge.Heights[0], edge.Segments[0], edge.Width);
-            AddJunctionPad(blocks, chunk, edge.Points[^1], edge.Heights[^1], edge.Segments[^1], edge.Width);
+            NoteJunction(edge.Points[0], edge.Heights[0], edge.Width);
+            NoteJunction(edge.Points[^1], edge.Heights[^1], edge.Width);
+        }
+
+        // One round pad per intersection (or cul-de-sac), sized for the widest street meeting there.
+        foreach (var (point, height, width) in junctions)
+        {
+            AddRoundPad(blocks, point, height - SidewalkDrop, width * 0.5f + setback, BlockKind.Sidewalk);
+            AddRoundPad(blocks, point, height + RoadSurfaceTop, width * 0.5f, BlockKind.Road);
+        }
+
+        void NoteJunction(Vector2 point, float height, float width)
+        {
+            if (!chunk.Contains(point)) return;
+
+            // Every street meeting here computed this point from the same intersection, so it matches exactly.
+            int k = junctions.FindIndex(j => j.Point == point);
+            if (k < 0) junctions.Add((point, height, width));
+            else if (width > junctions[k].Width) junctions[k] = junctions[k] with { Width = width };
         }
     }
 
     /// <summary>
-    /// A road or deck piece: a flat bed up to its lower end and, if it climbs, a wedge on top
-    /// rising toward its higher end. The wedge is never cut by bands (see BuildChunk).
+    /// A slab along a road piece whose top runs from the piece's start height to its end height
+    /// (raised by <paramref name="lift"/>), with a parallel underside <paramref name="thickness"/>
+    /// below. Extending past the ends keeps the same grade, so consecutive pieces meet flush.
     /// </summary>
-    private static void AddSlopedSurface(List<Block> blocks, RoadSegment segment, float bedDepth, BlockKind kind, float flatExtension)
+    private static void AddSlab(List<Block> blocks, RoadSegment segment, float halfWidth, float lift, float thickness,
+        float extension, BlockKind kind)
     {
-        float low = MathF.Min(segment.YA, segment.YB), high = MathF.Max(segment.YA, segment.YB);
-        bool flat = high - low < 0.01f;
-        var surface = segment.Surface(endExtension: flat ? flatExtension : 0.5f);
+        float length = segment.Length;
+        if (length < 0.01f) return;
 
-        blocks.Add(Block.FromFootprint(surface, low - bedDepth, low + RoadSurfaceTop, kind));
-        if (flat) return;
+        float grade = (segment.YB - segment.YA) / length;
+        float startTop = segment.YA - grade * extension + lift;
+        float endTop = segment.YB + grade * extension + lift;
+        var footprint = Obb2.AlongSegment(segment.A, segment.B, halfWidth, extension);
 
-        var rise = segment.YB > segment.YA ? RampRise.TowardPositiveX : RampRise.TowardNegativeX;
-        blocks.Add(Block.FromFootprint(surface, low + RoadSurfaceTop, high + RoadSurfaceTop, kind) with { Rise = rise });
+        float low = MathF.Min(startTop, endTop), high = MathF.Max(startTop, endTop);
+        if (high - low < 0.005f)
+        {
+            blocks.Add(Block.FromFootprint(footprint, low - thickness, low, kind));
+            return;
+        }
+
+        var rise = endTop > startTop ? RampRise.TowardPositiveX : RampRise.TowardNegativeX;
+        blocks.Add(Block.FromFootprint(footprint, low - thickness, high, kind) with { Rise = rise, Thickness = thickness });
     }
 
-    private static void AddJunctionPad(List<Block> blocks, Rect2 chunk, Vector2 point, float height, RoadSegment along, float width)
+    /// <summary>
+    /// A flat 16-sided pad (within 2% of a circle) with <paramref name="radius"/> as its inner
+    /// radius. Eight rectangles turned in 22.5° steps, each as long as the inner radius and as
+    /// wide as one side, cover exactly that polygon: no points stick out of the outline.
+    /// </summary>
+    private static void AddRoundPad(List<Block> blocks, Vector2 center, float top, float radius, BlockKind kind)
     {
-        if (!chunk.Contains(point)) return;
-
-        var pad = new Obb2(point, new Vector2(width * 0.5f), MathF.Atan2(along.B.Y - along.A.Y, along.B.X - along.A.X));
-        blocks.Add(Block.FromFootprint(pad, height - RoadBedDepth, height + RoadSurfaceTop, BlockKind.Road));
+        const int Sides = 16;
+        float halfSide = radius * MathF.Tan(MathF.PI / Sides);
+        for (int k = 0; k < Sides / 2; k++)
+        {
+            var strip = new Obb2(center, new Vector2(radius, halfSide), k * 2f * MathF.PI / Sides);
+            blocks.Add(Block.FromFootprint(strip, top - StreetSlabThickness, top, kind));
+        }
     }
 
     private void AddHighways(List<Block> blocks, List<RoadSegment> owned, Rect2 chunk, List<RoadEdge> highways,
@@ -257,7 +302,7 @@ public sealed class CityGenerator
             if (!chunk.Contains(segment.Midpoint)) continue;
 
             owned.Add(segment);
-            AddSlopedSurface(blocks, segment, bedDepth: 1f, BlockKind.HighwayDeck, flatExtension: 0.5f);
+            AddSlab(blocks, segment, segment.Width * 0.5f, lift: 0f, thickness: 1f, extension: 0.5f, BlockKind.HighwayDeck);
 
             // A pillar under every other piece, unless it would stand in a street.
             if (segment.Index % 2 != 0) continue;
@@ -268,7 +313,7 @@ public sealed class CityGenerator
             if (inStreet) continue;
 
             var pillar = new Obb2(foot, new Vector2(1f, 1f), MathF.Atan2(segment.B.Y - segment.A.Y, segment.B.X - segment.A.X));
-            float deckUnderside = MathF.Min(segment.YA, segment.YB) - 1f;
+            float deckUnderside = (segment.YA + segment.YB) * 0.5f - 1f;
             blocks.Add(Block.FromFootprint(pillar, Config.TerrainBottom, deckUnderside, BlockKind.HighwayPillar));
         }
     }
@@ -518,7 +563,8 @@ public sealed class CityGenerator
 
     /// <summary>
     /// Ramps between terraces: in open ground (no street, no lot), a cell sitting one terrace
-    /// below a neighboring open cell sometimes gets a ramp climbing onto it. Lot candidates,
+    /// below a neighboring open cell sometimes gets a ramp climbing onto it, running back over
+    /// the cell behind it too so the slope stays walkable (two cells of run per terrace step). Lot candidates,
     /// not surviving buildings, decide what is open, so neighboring columns agree.
     /// </summary>
     private void AddTerraceRamps(List<Block> blocks, Rect2 chunk, List<LotCandidate> lots)
@@ -541,12 +587,18 @@ public sealed class CityGenerator
 
             foreach (var (di, dj, rise) in neighbors)
             {
+                // The ramp runs over this cell and the one behind it (same level), up onto the next terrace.
                 var next = Terrain.Cell(i + di, j + dj);
+                var behind = Terrain.Cell(i - di, j - dj);
                 if (next.UnderRoad || MathF.Abs(next.Top - (cell.Top + Config.TerraceStep)) > 0.01f) continue;
-                if (!IsOpen(i + di, j + dj)) continue;
+                if (behind.UnderRoad || MathF.Abs(behind.Top - cell.Top) > 0.01f) continue;
+                if (!IsOpen(i + di, j + dj) || !IsOpen(i - di, j - dj)) continue;
 
-                var rect = Terrain.CellRect(i, j);
-                blocks.Add(new Block(Aabb.FromRect(rect, cell.Top, cell.Top + Config.TerraceStep), BlockKind.Ramp, rise));
+                var here = Terrain.CellRect(i, j);
+                var back = Terrain.CellRect(i - di, j - dj);
+                var run = new Rect2(MathF.Min(here.MinX, back.MinX), MathF.Min(here.MinZ, back.MinZ),
+                    MathF.Max(here.MaxX, back.MaxX), MathF.Max(here.MaxZ, back.MaxZ));
+                blocks.Add(new Block(Aabb.FromRect(run, cell.Top, cell.Top + Config.TerraceStep), BlockKind.Ramp, rise));
                 break;
             }
         }

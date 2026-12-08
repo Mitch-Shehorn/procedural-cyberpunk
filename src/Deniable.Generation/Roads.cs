@@ -201,22 +201,29 @@ public sealed class RoadNetwork
             if (k > 0) along[k] = along[k - 1] + Vector2.Distance(points[k - 1], points[k]);
         }
 
-        // Each road climbs at a steady grade from one intersection's terrace level to the other's.
-        float heightA = NodeHeight(roadClass, a), heightB = NodeHeight(roadClass, b);
         var heights = new float[pieces + 1];
-        for (int k = 0; k <= pieces; k++)
+        if (roadClass == RoadClass.Highway)
         {
-            heights[k] = heightA + (heightB - heightA) * (along[k] / along[pieces]);
-
-            // Highways ride over hills between their junctions instead of burying themselves in them.
-            if (roadClass == RoadClass.Highway)
+            // Highways climb steadily between junctions and ride over hills instead of burying themselves.
+            float heightA = HighwayJunctionHeight(a), heightB = HighwayJunctionHeight(b);
+            for (int k = 0; k <= pieces; k++)
             {
-                heights[k] = MathF.Max(heights[k], _heightfield.Level(points[k].X, points[k].Y) + MinHighwayClearance);
+                float steady = heightA + (heightB - heightA) * (along[k] / along[pieces]);
+                heights[k] = MathF.Max(steady, _heightfield.Level(points[k].X, points[k].Y) + MinHighwayClearance);
             }
+        }
+        else
+        {
+            // Streets follow the smooth (unterraced) ground. Height is a function of position alone,
+            // so streets that cross or meet always agree on the height where they touch.
+            for (int k = 0; k <= pieces; k++) heights[k] = StreetHeight(points[k]);
         }
 
         return new RoadEdge(id, roadClass, width, district, points, heights);
     }
+
+    /// <summary>The street surface height at any point: the natural ground, before terracing.</summary>
+    public float StreetHeight(Vector2 point) => _heightfield.Height(point.X, point.Y);
 
     private ulong EdgeId(RoadClass roadClass, int dir, int i, int j) => Hash(_seed, Salt.RoadEdge, (long)roadClass * 4 + dir, i, j);
 
@@ -233,11 +240,7 @@ public sealed class RoadNetwork
         return open;
     }
 
-    private float NodeHeight(RoadClass roadClass, Vector2 node)
-    {
-        float ground = _heightfield.Level(node.X, node.Y);
-        return roadClass == RoadClass.Highway ? ground + _config.HighwayDeckHeight : ground;
-    }
+    private float HighwayJunctionHeight(Vector2 node) => _heightfield.Level(node.X, node.Y) + _config.HighwayDeckHeight;
 
     /// <summary>A cell's optional diagonal, from its southwest to northeast corner or southeast to northwest.</summary>
     private bool TryDiagonal(RoadClass roadClass, int i, int j, out (int I, int J) from, out (int I, int J) to)
