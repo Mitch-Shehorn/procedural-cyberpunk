@@ -16,3 +16,7 @@ means you can walk from a tunnel to a rooftop by more than one route.
 
 Syndicate Wars, Shadowrun (Genesis), Deus Ex, Daggerfall, Omikron: The Nomad Soul,
 Blade Runner, Akira, Ghost in the Shell. Retro look: Doom / Duke Nukem era, with more detail.
+
+## Development log
+
+What we worked on, what went wrong and how it was fixed, with screenshots: [docs/devlog](devlog/README.md).
