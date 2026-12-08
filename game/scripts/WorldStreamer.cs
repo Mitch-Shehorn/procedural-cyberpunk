@@ -23,7 +23,7 @@ public partial class WorldStreamer : Node3D
     /// column so towers are never cut off; shrink them once interiors make bands heavy.
     /// </summary>
     [Export] public int BandsBelow { get; set; } = 2;
-    [Export] public int BandsAbove { get; set; } = 8;
+    [Export] public int BandsAbove { get; set; } = 10;
 
     [Export] public int MaxChunksPerFrame { get; set; } = 6;
 

@@ -1,7 +1,14 @@
 namespace Deniable.Generation;
 
-/// <summary>A building's footprint and height before it becomes geometry.</summary>
-public readonly record struct BuildingMass(Obb2 Footprint, float Height, ulong Id);
+/// <summary>
+/// A building before it becomes geometry. It stands on <see cref="BaseHigh"/> (the highest
+/// ground under it) and rises <see cref="Height"/> from there; its foundation reaches down
+/// to <see cref="BaseLow"/>.
+/// </summary>
+public readonly record struct BuildingMass(Obb2 Footprint, float Height, ulong Id, float BaseLow = 0f, float BaseHigh = 0f)
+{
+    public float Roof => BaseHigh + Height;
+}
 
 /// <summary>
 /// Everything generated for one chunk column (all bands at one X, Z), in world space.

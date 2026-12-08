@@ -56,7 +56,9 @@ public sealed class CityGenerator
         Config = config;
         WorldSeed = worldSeed;
         Districts = new DistrictMap(config, worldSeed);
-        Roads = new RoadNetwork(config, worldSeed, Districts);
+        Heightfield = new Heightfield(config, worldSeed);
+        Roads = new RoadNetwork(config, worldSeed, Districts, Heightfield);
+        Terrain = new TerrainMap(config, Heightfield, Roads);
     }
 
     public WorldConfig Config { get; }
@@ -66,6 +68,10 @@ public sealed class CityGenerator
     public DistrictMap Districts { get; }
 
     public RoadNetwork Roads { get; }
+
+    public Heightfield Heightfield { get; }
+
+    public TerrainMap Terrain { get; }
 
     /// <summary>One band of one chunk: the column plan clipped to the band's heights.</summary>
     public ChunkData BuildChunk(ChunkCoord coord)
@@ -77,9 +83,9 @@ public sealed class CityGenerator
 
         foreach (var block in plan.Blocks)
         {
-            if (block.Kind == BlockKind.Ramp)
+            if (block.Rise != RampRise.None)
             {
-                // Ramps are wedges and are never cut; each belongs to the band holding its base.
+                // Wedges (ramps, sloped roads) are never cut; each belongs to the band holding its base.
                 if (block.Bounds.Min.Y >= bottom && block.Bounds.Min.Y < top) blocks.Add(block);
                 continue;
             }
@@ -104,16 +110,40 @@ public sealed class CityGenerator
         return plan;
     }
 
-    /// <summary>A street-level point on the road closest to the world origin, clear of buildings and pillars.</summary>
+    /// <summary>
+    /// A point on a street, clear of buildings and pillars, in the hilliest spot within
+    /// 1.5 km of the origin, so a new player starts with terraces and slopes in view.
+    /// </summary>
     public Vector3 FindSpawnPoint()
     {
-        var area = new Rect2(-96f, -96f, 96f, 96f);
+        var target = Vector2.Zero;
+        float bestRelief = -1f;
+        for (int z = -1536; z <= 1536; z += 128)
+        for (int x = -1536; x <= 1536; x += 128)
+        {
+            float low = float.MaxValue, high = float.MinValue;
+            for (int dz = -96; dz <= 96; dz += 96)
+            for (int dx = -96; dx <= 96; dx += 96)
+            {
+                float level = Heightfield.Level(x + dx, z + dz);
+                low = MathF.Min(low, level);
+                high = MathF.Max(high, level);
+            }
+
+            if (high - low > bestRelief)
+            {
+                bestRelief = high - low;
+                target = new Vector2(x, z);
+            }
+        }
+
+        var area = Rect2.Around(target, target, 96f);
         var best = Roads.EdgesNear(area, RoadClass.Local)
             .Concat(Roads.EdgesNear(area, RoadClass.Arterial))
             .SelectMany(e => e.Segments)
-            .OrderBy(s => s.Midpoint.LengthSquared())
+            .OrderBy(s => Vector2.DistanceSquared(s.Midpoint, target))
             .First();
-        return new Vector3(best.Midpoint.X, 1f, best.Midpoint.Y);
+        return new Vector3(best.Midpoint.X, (best.YA + best.YB) * 0.5f + 1f, best.Midpoint.Y);
     }
 
     private ColumnPlan GenerateColumn(int cx, int cz)
@@ -127,22 +157,24 @@ public sealed class CityGenerator
 
         var streetIndex = new SegmentIndex(streets.SelectMany(e => e.Segments));
 
-        var blocks = new List<Block> { new(Aabb.FromRect(chunk, -0.5f, 0f), BlockKind.Ground) };
+        var blocks = new List<Block>();
 
-        // 1. Infrastructure
+        // 1. Infrastructure: terraced ground, then the roads cut into it
+        AddTerrain(blocks, chunk);
         var ownedRoads = new List<RoadSegment>();
         AddStreets(blocks, ownedRoads, chunk, streets);
         AddHighways(blocks, ownedRoads, chunk, highways, streetIndex);
 
         // 2. Massing
-        var buildings = PlaceBuildings(chunk, streets);
+        var buildings = PlaceBuildings(chunk, streets, out var lots);
         foreach (var building in buildings)
         {
-            blocks.Add(Block.FromFootprint(building.Footprint, 0f, building.Height, BlockKind.Building));
+            blocks.Add(Block.FromFootprint(building.Footprint, building.BaseLow, building.Roof, BlockKind.Building));
         }
 
-        // 3. Connectors
+        // 3. Connectors: catwalks between buildings, ramps between terraces
         AddCatwalks(blocks, buildings);
+        AddTerraceRamps(blocks, chunk, lots);
 
         var center = chunk.Center;
         return new ColumnPlan
@@ -158,29 +190,74 @@ public sealed class CityGenerator
 
     // ---- 1. Infrastructure ------------------------------------------------
 
+    /// <summary>How deep a road's bed reaches below its surface (an embankment over low ground).</summary>
+    private const float RoadBedDepth = 6f;
+
+    private void AddTerrain(List<Block> blocks, Rect2 chunk)
+    {
+        var (i0, j0) = Terrain.CellAt(chunk.MinX, chunk.MinZ);
+        int perChunk = (int)(Config.ChunkSize / Config.TerrainCellSize);
+
+        for (int j = j0; j < j0 + perChunk; j++)
+        for (int i = i0; i < i0 + perChunk; i++)
+        {
+            var cell = Terrain.Cell(i, j);
+            blocks.Add(new Block(Aabb.FromRect(Terrain.CellRect(i, j), Config.TerrainBottom, cell.Top), BlockKind.Ground));
+        }
+    }
+
     private static void AddStreets(List<Block> blocks, List<RoadSegment> owned, Rect2 chunk, List<RoadEdge> streets)
     {
-        foreach (var segment in streets.SelectMany(e => e.Segments))
+        foreach (var edge in streets)
         {
-            if (!chunk.Contains(segment.Midpoint)) continue;
+            foreach (var segment in edge.Segments)
+            {
+                if (!chunk.Contains(segment.Midpoint)) continue;
 
-            owned.Add(segment);
-            var surface = segment.Surface(endExtension: segment.Width * 0.5f);
-            blocks.Add(Block.FromFootprint(surface, -0.3f, RoadSurfaceTop, BlockKind.Road));
+                owned.Add(segment);
+                AddSlopedSurface(blocks, segment, RoadBedDepth, BlockKind.Road, flatExtension: segment.Width * 0.5f);
+            }
+
+            // A flat pad at each end, level with the intersection, so roads at different grades meet cleanly.
+            AddJunctionPad(blocks, chunk, edge.Points[0], edge.Heights[0], edge.Segments[0], edge.Width);
+            AddJunctionPad(blocks, chunk, edge.Points[^1], edge.Heights[^1], edge.Segments[^1], edge.Width);
         }
+    }
+
+    /// <summary>
+    /// A road or deck piece: a flat bed up to its lower end and, if it climbs, a wedge on top
+    /// rising toward its higher end. The wedge is never cut by bands (see BuildChunk).
+    /// </summary>
+    private static void AddSlopedSurface(List<Block> blocks, RoadSegment segment, float bedDepth, BlockKind kind, float flatExtension)
+    {
+        float low = MathF.Min(segment.YA, segment.YB), high = MathF.Max(segment.YA, segment.YB);
+        bool flat = high - low < 0.01f;
+        var surface = segment.Surface(endExtension: flat ? flatExtension : 0.5f);
+
+        blocks.Add(Block.FromFootprint(surface, low - bedDepth, low + RoadSurfaceTop, kind));
+        if (flat) return;
+
+        var rise = segment.YB > segment.YA ? RampRise.TowardPositiveX : RampRise.TowardNegativeX;
+        blocks.Add(Block.FromFootprint(surface, low + RoadSurfaceTop, high + RoadSurfaceTop, kind) with { Rise = rise });
+    }
+
+    private static void AddJunctionPad(List<Block> blocks, Rect2 chunk, Vector2 point, float height, RoadSegment along, float width)
+    {
+        if (!chunk.Contains(point)) return;
+
+        var pad = new Obb2(point, new Vector2(width * 0.5f), MathF.Atan2(along.B.Y - along.A.Y, along.B.X - along.A.X));
+        blocks.Add(Block.FromFootprint(pad, height - RoadBedDepth, height + RoadSurfaceTop, BlockKind.Road));
     }
 
     private void AddHighways(List<Block> blocks, List<RoadSegment> owned, Rect2 chunk, List<RoadEdge> highways,
         SegmentIndex streets)
     {
-        float deck = Config.HighwayDeckHeight;
-
         foreach (var segment in highways.SelectMany(e => e.Segments))
         {
             if (!chunk.Contains(segment.Midpoint)) continue;
 
             owned.Add(segment);
-            blocks.Add(Block.FromFootprint(segment.Surface(endExtension: 0.5f), deck - 1f, deck, BlockKind.HighwayDeck));
+            AddSlopedSurface(blocks, segment, bedDepth: 1f, BlockKind.HighwayDeck, flatExtension: 0.5f);
 
             // A pillar under every other piece, unless it would stand in a street.
             if (segment.Index % 2 != 0) continue;
@@ -191,7 +268,8 @@ public sealed class CityGenerator
             if (inStreet) continue;
 
             var pillar = new Obb2(foot, new Vector2(1f, 1f), MathF.Atan2(segment.B.Y - segment.A.Y, segment.B.X - segment.A.X));
-            blocks.Add(Block.FromFootprint(pillar, 0f, deck - 1f, BlockKind.HighwayPillar));
+            float deckUnderside = MathF.Min(segment.YA, segment.YB) - 1f;
+            blocks.Add(Block.FromFootprint(pillar, Config.TerrainBottom, deckUnderside, BlockKind.HighwayPillar));
         }
     }
 
@@ -209,22 +287,23 @@ public sealed class CityGenerator
     /// (round 0 keeps everything). That converges toward "best lot wins" while depending
     /// only on nearby candidates, so neighboring columns agree near their shared border.
     /// </summary>
-    private List<BuildingMass> PlaceBuildings(Rect2 chunk, List<RoadEdge> streets)
+    private List<BuildingMass> PlaceBuildings(Rect2 chunk, List<RoadEdge> streets, out List<LotCandidate> candidates)
     {
-        var candidates = streets.SelectMany(LotsAlong).ToList();
+        var lots = streets.SelectMany(LotsAlong).ToList();
+        candidates = lots;
 
-        var candidateIndex = new SpatialIndex(candidates.Select(c => c.Footprint.Bounds()));
-        var rivals = new List<int>?[candidates.Count];
-        var survives = new bool?[ConflictRounds + 1, candidates.Count];
+        var candidateIndex = new SpatialIndex(lots.Select(c => c.Footprint.Bounds()));
+        var rivals = new List<int>?[lots.Count];
+        var survives = new bool?[ConflictRounds + 1, lots.Count];
 
         var buildings = new List<BuildingMass>();
-        var owned = Enumerable.Range(0, candidates.Count)
-            .Where(k => chunk.Contains(candidates[k].Footprint.Center))
-            .OrderBy(k => candidates[k].Id);
+        var owned = Enumerable.Range(0, lots.Count)
+            .Where(k => chunk.Contains(lots[k].Footprint.Center))
+            .OrderBy(k => lots[k].Id);
 
         foreach (int k in owned)
         {
-            var lot = candidates[k];
+            var lot = lots[k];
             if (!Survives(k, ConflictRounds)) continue;
 
             var rng = new Rng(Hash(lot.Id, Salt.Buildings));
@@ -234,9 +313,14 @@ public sealed class CityGenerator
             float height = rng.Chance(profile.TowerChance)
                 ? rng.Range(profile.MaxHeight, profile.TowerMaxHeight)
                 : rng.Range(profile.MinHeight, profile.MaxHeight);
-            height = MathF.Max(MathF.Min(Snap(height, Config.FloorHeight), Config.BandTop(Config.MaxBand)), Config.FloorHeight);
+            // Stand on the highest ground under the footprint; the foundation drops to the lowest,
+            // so buildings on a slope show their foundations on the downhill side.
+            var footprint = lot.Footprint.Shrink(0.25f);
+            var (baseLow, baseHigh) = Terrain.RangeUnder(footprint);
+            float headroom = MathF.Floor((Config.BandTop(Config.MaxBand) - baseHigh) / Config.FloorHeight) * Config.FloorHeight;
+            height = MathF.Max(MathF.Min(Snap(height, Config.FloorHeight), headroom), Config.FloorHeight);
 
-            buildings.Add(new BuildingMass(lot.Footprint.Shrink(0.25f), height, lot.Id));
+            buildings.Add(new BuildingMass(footprint, height, lot.Id, baseLow, baseHigh));
         }
 
         return buildings;
@@ -265,12 +349,12 @@ public sealed class CityGenerator
         {
             if (rivals[k] is { } known) return known;
 
-            var lot = candidates[k];
+            var lot = lots[k];
             var list = new List<int>();
             foreach (int other in candidateIndex.Near(lot.Footprint.Bounds()))
             {
                 if (other == k) continue;
-                var rival = candidates[other];
+                var rival = lots[other];
                 bool outranks = rival.Rank > lot.Rank || (rival.Rank == lot.Rank && rival.Id > lot.Id);
                 if (outranks && rival.Footprint.Overlaps(lot.Footprint)) list.Add(other);
             }
@@ -389,8 +473,10 @@ public sealed class CityGenerator
             {
                 var a = buildings[i];
                 var b = buildings[j];
-                float lowestRoof = MathF.Min(a.Height, b.Height);
-                if (lowestRoof < 12f) continue;
+                // The walkway must clear both buildings' ground floors and stay a floor below the lower roof.
+                float floorOfBoth = MathF.Max(a.BaseHigh, b.BaseHigh);
+                float lowestRoof = MathF.Min(a.Roof, b.Roof);
+                if (lowestRoof - floorOfBoth < 12f) continue;
 
                 var ca = a.Footprint.Center;
                 var cb = b.Footprint.Center;
@@ -411,11 +497,65 @@ public sealed class CityGenerator
                 bool blocked = buildings.Any(o => o.Id != a.Id && o.Id != b.Id && o.Footprint.IntersectsSegment(start, end, 1f));
                 if (blocked) continue;
 
-                int floors = (int)((lowestRoof - 4f) / Config.FloorHeight);
-                float y = Config.FloorHeight * rng.Range(2, Math.Max(3, floors + 1));
+                int floors = (int)((lowestRoof - floorOfBoth - 4f) / Config.FloorHeight);
+                float y = floorOfBoth + Config.FloorHeight * rng.Range(2, Math.Max(3, floors + 1));
+
+                // Skip it if a terrace between the buildings rises into the walkway.
+                bool hitsGround = false;
+                for (float t = 0f; t <= 1f; t += 0.25f)
+                {
+                    var p = Vector2.Lerp(start, end, t);
+                    if (Terrain.SurfaceAt(p.X, p.Y) > y - 3f) hitsGround = true;
+                }
+
+                if (hitsGround) continue;
+
                 var walk = Obb2.AlongSegment(start, end, halfWidth: 1f, endExtension: 0.5f);
                 blocks.Add(Block.FromFootprint(walk, y - 0.3f, y, BlockKind.Catwalk));
             }
+        }
+    }
+
+    /// <summary>
+    /// Ramps between terraces: in open ground (no street, no lot), a cell sitting one terrace
+    /// below a neighboring open cell sometimes gets a ramp climbing onto it. Lot candidates,
+    /// not surviving buildings, decide what is open, so neighboring columns agree.
+    /// </summary>
+    private void AddTerraceRamps(List<Block> blocks, Rect2 chunk, List<LotCandidate> lots)
+    {
+        var lotIndex = new SpatialIndex(lots.Select(l => l.Footprint.Bounds()));
+        var (i0, j0) = Terrain.CellAt(chunk.MinX, chunk.MinZ);
+        int perChunk = (int)(Config.ChunkSize / Config.TerrainCellSize);
+        var neighbors = new (int Di, int Dj, RampRise Rise)[]
+        {
+            (0, 1, RampRise.TowardPositiveZ), (1, 0, RampRise.TowardPositiveX),
+            (0, -1, RampRise.TowardNegativeZ), (-1, 0, RampRise.TowardNegativeX),
+        };
+
+        for (int j = j0; j < j0 + perChunk; j++)
+        for (int i = i0; i < i0 + perChunk; i++)
+        {
+            var cell = Terrain.Cell(i, j);
+            if (cell.UnderRoad || !IsOpen(i, j)) continue;
+            if (!new Rng(Hash(WorldSeed, Salt.TerraceRamp, i, j)).Chance(0.75f)) continue;
+
+            foreach (var (di, dj, rise) in neighbors)
+            {
+                var next = Terrain.Cell(i + di, j + dj);
+                if (next.UnderRoad || MathF.Abs(next.Top - (cell.Top + Config.TerraceStep)) > 0.01f) continue;
+                if (!IsOpen(i + di, j + dj)) continue;
+
+                var rect = Terrain.CellRect(i, j);
+                blocks.Add(new Block(Aabb.FromRect(rect, cell.Top, cell.Top + Config.TerraceStep), BlockKind.Ramp, rise));
+                break;
+            }
+        }
+
+        bool IsOpen(int i, int j)
+        {
+            var rect = Terrain.CellRect(i, j);
+            var box = new Obb2(rect.Center, new Vector2(Config.TerrainCellSize * 0.5f), 0f);
+            return lotIndex.Near(rect).All(k => !lots[k].Footprint.Overlaps(box, tolerance: 0f));
         }
     }
 

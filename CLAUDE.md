@@ -37,8 +37,15 @@ See README.md for setup and docs/design.md for the design direction.
 
 ## Conventions
 
-- Units are meters. Y is up, street level is y = 0, the undercity is negative.
+- Units are meters. Y is up. Ground never drops below y = 0 (the lowlands); hills rise
+  to 64 m. The undercity will live at fixed depths below 0.
 - Chunk = 64 m square (X, Z); band = 32 m tall (Y). `ChunkCoord.Y` is the band index.
+- Terrain: `Heightfield` is the natural ground (pure noise); `TerrainMap` is the built
+  ground of 8 m cells, each flat at a 4 m terrace level, cut down under streets. Roads get
+  heights from `Heightfield` levels at their intersections and climb at a steady grade
+  between them; terrain cells then yield to the roads, never the other way round.
+- Sloped surfaces (roads, decks, terrace ramps) are wedge blocks (`Block.Rise`). Wedges are
+  never cut at band boundaries; they belong to the band holding their base.
 - Generation runs in stages, connections first: infrastructure, massing, connectors,
   then (planned) module fill, dressing, validation. Keep new work inside that order.
 - Gray-box output is a list of `Block`s: boxes (plus wedge ramps) turned by `Yaw`
@@ -56,9 +63,9 @@ See README.md for setup and docs/design.md for the design direction.
 
 ## Known gaps / next steps
 
-- Planned phases: (2) terraced terrain with retaining walls, stairs and ramps, plus
-  rebuilding the undercity under the new road network; (3) highways that follow
-  terrain, with interchanges. The street-grid tunnels were removed with the old grid.
+- Planned next: vertical access (stair towers, doors, shafts) together with the undercity
+  (tunnels at fixed depth below y = 0, reached through those shafts); then highway
+  interchanges with on-ramps. The street-grid tunnels were removed with the old grid.
 - Buildings are solid: catwalks and rooftops are only reachable in noclip. Next:
   external stair towers and doors (vertical cores), then the validation pass.
 - Chunk building runs on the main thread; move `BuildChunk` to worker threads

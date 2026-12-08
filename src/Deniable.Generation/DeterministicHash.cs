@@ -48,5 +48,7 @@ public static class DeterministicHash
         public const long StreetWarp = 11;
         public const long LotCandidates = 12;
         public const long LotPriority = 13;
+        public const long Terrain = 14;
+        public const long TerraceRamp = 15;
     }
 }

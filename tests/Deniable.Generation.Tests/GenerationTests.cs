@@ -213,7 +213,7 @@ public static class LayoutTests
         float ceiling = Config.BandTop(Config.MaxBand);
         foreach (var b in BuildingsIn(new CityGenerator(Config, 3), -2, 2))
         {
-            Assert.True(b.Height > 0f && b.Height <= ceiling, $"height {b.Height} out of range");
+            Assert.True(b.Height > 0f && b.Roof <= ceiling, $"building of height {b.Height} on {b.BaseHigh} pokes above {ceiling}");
             Assert.True(MathF.Abs(b.Height / Config.FloorHeight - MathF.Round(b.Height / Config.FloorHeight)) < 1e-4f,
                 $"height {b.Height} is not a whole number of floors");
         }
@@ -235,7 +235,8 @@ public static class LayoutTests
                 var chunk = gen.BuildChunk(new ChunkCoord(cx, band, 2));
                 bandVolume += chunk.Blocks.Sum(b => b.Bounds.Volume);
 
-                foreach (var b in chunk.Blocks)
+                // Wedges are kept whole in the band holding their base; everything else is cut to the band.
+                foreach (var b in chunk.Blocks.Where(b => b.Rise == RampRise.None))
                 {
                     Assert.True(b.Bounds.Min.Y >= Config.BandBottom(band) && b.Bounds.Max.Y <= Config.BandTop(band),
                         $"block {b.Bounds} escapes band {band}");
@@ -261,6 +262,8 @@ public static class LayoutTests
                 .SelectMany(e => e.Segments)
                 .Any(s => GeometryMath.DistanceToSegment(p, s.A, s.B) < s.Width * 0.5f);
             Assert.True(onStreet, $"seed {seed}: spawn {p} is not on a street");
+            Assert.True(MathF.Abs(spawn.Y - 1f - gen.Terrain.SurfaceAt(p.X, p.Y)) < 0.6f + 4f,
+                $"seed {seed}: spawn height {spawn.Y} is far from the ground at {gen.Terrain.SurfaceAt(p.X, p.Y)}");
 
             int cx = (int)MathF.Floor(p.X / Config.ChunkSize), cz = (int)MathF.Floor(p.Y / Config.ChunkSize);
             for (int dz = -1; dz <= 1; dz++)
@@ -296,6 +299,178 @@ public static class LayoutTests
     {
         float degrees = MathF.Atan2(s.B.Y - s.A.Y, s.B.X - s.A.X) * 180f / MathF.PI;
         return ((degrees % 180f) + 180f) % 180f; // a street has no direction: 0-180
+    }
+}
+
+public static class TerrainTests
+{
+    private static readonly WorldConfig Config = WorldConfig.Default;
+
+    [Test]
+    public static void GroundSitsOnTerracesAndNeverBelowStreetLevel()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        for (int j = -60; j < 60; j += 3)
+        for (int i = -60; i < 60; i += 3)
+        {
+            var cell = gen.Terrain.Cell(i, j);
+            if (cell.UnderRoad)
+            {
+                Assert.True(cell.Top >= -0.31f, $"cell ({i}, {j}) under a road sank to {cell.Top}");
+                continue;
+            }
+
+            Assert.True(cell.Top >= 0f && cell.Top <= Config.TerrainMaxHeight, $"cell ({i}, {j}) at {cell.Top} is out of range");
+            Assert.True(MathF.Abs(cell.Top / Config.TerraceStep - MathF.Round(cell.Top / Config.TerraceStep)) < 1e-4f,
+                $"cell ({i}, {j}) at {cell.Top} is not on a terrace");
+        }
+    }
+
+    [Test]
+    public static void TheCityHasRealHills()
+    {
+        var heightfield = new Heightfield(Config, 2026);
+        var levels = new HashSet<float>();
+        for (int z = -3000; z <= 3000; z += 50)
+        for (int x = -3000; x <= 3000; x += 50)
+        {
+            levels.Add(heightfield.Level(x, z));
+        }
+
+        Assert.True(levels.Contains(0f), "no lowlands at street level");
+        Assert.True(levels.Max() >= 32f, $"highest ground is only {levels.Max()} m");
+        Assert.True(levels.Count >= 8, $"only {levels.Count} terrace levels");
+    }
+
+    [Test]
+    public static void GroundNeverRisesThroughAStreet()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        var area = new Rect2(-600f, -600f, 600f, 600f);
+        foreach (var roadClass in new[] { RoadClass.Local, RoadClass.Arterial })
+        {
+            foreach (var s in gen.Roads.EdgesNear(area, roadClass).SelectMany(e => e.Segments))
+            {
+                for (float t = 0f; t <= 1f; t += 0.25f)
+                {
+                    var p = Vector2.Lerp(s.A, s.B, t);
+                    float road = s.YA + (s.YB - s.YA) * t;
+                    float ground = gen.Terrain.SurfaceAt(p.X, p.Y);
+                    Assert.True(ground <= road + 1e-3f, $"ground at {ground} rises through a {roadClass} street at {road} ({p})");
+                }
+            }
+        }
+    }
+
+    [Test]
+    public static void StreetsClimbAtWalkableGrades()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        var area = new Rect2(-1500f, -1500f, 1500f, 1500f);
+        var grades = gen.Roads.EdgesNear(area, RoadClass.Local).Concat(gen.Roads.EdgesNear(area, RoadClass.Arterial))
+            .SelectMany(e => e.Segments)
+            .Select(s => MathF.Abs(s.YB - s.YA) / MathF.Max(s.Length, 0.01f))
+            .ToList();
+
+        float steep = grades.Count(g => g > 0.3f) / (float)grades.Count;
+        Assert.True(grades.Any(g => g > 0.02f), "no street climbs at all");
+        Assert.True(steep < 0.02f, $"{steep:P1} of street pieces are steeper than 30%");
+        Assert.True(grades.Max() < 0.9f, $"steepest street piece climbs {grades.Max():P0} (the player can't walk up 42°)");
+    }
+
+    [Test]
+    public static void HighwaysAndArterialsNeverDeadEnd()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        foreach (var roadClass in new[] { RoadClass.Highway, RoadClass.Arterial })
+        {
+            float cell = roadClass == RoadClass.Highway ? Config.HighwayCellSize : Config.ArterialCellSize;
+            var outer = new Rect2(-8 * cell, -8 * cell, 8 * cell, 8 * cell);
+            var inner = outer.Shrink(3 * cell);
+
+            var ends = new Dictionary<(int, int), int>();
+            foreach (var edge in gen.Roads.EdgesNear(outer, roadClass))
+            {
+                foreach (var p in new[] { edge.Points[0], edge.Points[^1] })
+                {
+                    var key = ((int)MathF.Round(p.X * 10f), (int)MathF.Round(p.Y * 10f));
+                    ends[key] = ends.GetValueOrDefault(key) + 1;
+                }
+            }
+
+            foreach (var ((x, z), count) in ends)
+            {
+                var p = new Vector2(x / 10f, z / 10f);
+                if (inner.Contains(p)) Assert.True(count >= 2, $"a {roadClass} dead-ends at {p}");
+            }
+        }
+    }
+
+    [Test]
+    public static void HighwayDecksClearTheGround()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        var area = new Rect2(-3000f, -3000f, 3000f, 3000f);
+        foreach (var s in gen.Roads.EdgesNear(area, RoadClass.Highway).SelectMany(e => e.Segments))
+        {
+            for (float t = 0f; t <= 1f; t += 0.25f)
+            {
+                var p = Vector2.Lerp(s.A, s.B, t);
+                float deck = s.YA + (s.YB - s.YA) * t;
+                float ground = gen.Terrain.SurfaceAt(p.X, p.Y);
+                Assert.True(deck - ground >= 8f, $"highway deck at {deck} is only {deck - ground:F1} m above the ground at {p}");
+            }
+        }
+    }
+
+    [Test]
+    public static void BuildingsStandOnTheGround()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        int onSlopes = 0, total = 0;
+        for (int cz = -4; cz <= 4; cz++)
+        for (int cx = -4; cx <= 4; cx++)
+        {
+            foreach (var b in gen.PlanColumn(cx, cz).Buildings)
+            {
+                total++;
+                float ground = gen.Terrain.SurfaceAt(b.Footprint.Center.X, b.Footprint.Center.Y);
+                Assert.True(b.BaseLow <= ground + 1e-3f && ground <= b.BaseHigh + 1e-3f,
+                    $"building at {b.Footprint.Center} spans {b.BaseLow}-{b.BaseHigh} but the ground there is {ground}");
+                if (b.BaseHigh > b.BaseLow) onSlopes++;
+            }
+        }
+
+        Assert.True(total > 0, "no buildings in the sample");
+    }
+
+    [Test]
+    public static void TerraceRampsClimbExactlyOneStepOntoOpenGround()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        int ramps = 0;
+        for (int cz = -6; cz <= 6; cz++)
+        for (int cx = -6; cx <= 6; cx++)
+        {
+            foreach (var r in gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind == BlockKind.Ramp))
+            {
+                ramps++;
+                var c = r.Bounds.Center;
+                var (i, j) = gen.Terrain.CellAt(c.X, c.Z);
+                var (di, dj) = r.Rise switch
+                {
+                    RampRise.TowardPositiveZ => (0, 1),
+                    RampRise.TowardNegativeZ => (0, -1),
+                    RampRise.TowardPositiveX => (1, 0),
+                    _ => (-1, 0),
+                };
+
+                Assert.True(MathF.Abs(r.Bounds.Min.Y - gen.Terrain.Cell(i, j).Top) < 1e-3f, "ramp does not start on its cell");
+                Assert.True(MathF.Abs(r.Bounds.Max.Y - gen.Terrain.Cell(i + di, j + dj).Top) < 1e-3f, "ramp does not reach the next terrace");
+            }
+        }
+
+        Assert.True(ramps > 0, "no terrace ramps in a 13x13 chunk area");
     }
 }
 
