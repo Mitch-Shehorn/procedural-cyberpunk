@@ -215,7 +215,11 @@ public sealed class CityGenerator
     private void AddStreets(List<Block> blocks, List<RoadSegment> owned, Rect2 chunk, List<RoadEdge> streets)
     {
         float setback = Config.StreetSetback;
-        var junctions = new List<(Vector2 Point, float Height, float Width)>();
+        var junctions = new List<(Vector2 Point, float Width)>();
+
+        // Every paved surface is draped over the same smooth height surface, corner by corner,
+        // so wherever streets, sidewalks and junctions overlap, their tops coincide.
+        Func<Vector2, float> ground = Roads.StreetHeight;
 
         foreach (var edge in streets)
         {
@@ -225,28 +229,30 @@ public sealed class CityGenerator
 
                 owned.Add(segment);
                 float half = segment.Width * 0.5f;
-                AddSlab(blocks, segment, half + setback, -SidewalkDrop, StreetSlabThickness, 0.5f, BlockKind.Sidewalk);
-                AddSlab(blocks, segment, half, RoadSurfaceTop, StreetSlabThickness, 0.5f, BlockKind.Road);
+                var sidewalk = Obb2.AlongSegment(segment.A, segment.B, half + setback, 0.5f);
+                var road = Obb2.AlongSegment(segment.A, segment.B, half, 0.5f);
+                AddDraped(blocks, sidewalk, ground, -SidewalkDrop, BlockKind.Sidewalk);
+                AddDraped(blocks, road, ground, RoadSurfaceTop, BlockKind.Road);
             }
 
-            NoteJunction(edge.Points[0], edge.Heights[0], edge.Width);
-            NoteJunction(edge.Points[^1], edge.Heights[^1], edge.Width);
+            NoteJunction(edge.Points[0], edge.Width);
+            NoteJunction(edge.Points[^1], edge.Width);
         }
 
         // One round pad per intersection (or cul-de-sac), sized for the widest street meeting there.
-        foreach (var (point, height, width) in junctions)
+        foreach (var (point, width) in junctions)
         {
-            AddRoundPad(blocks, point, height - SidewalkDrop, width * 0.5f + setback, BlockKind.Sidewalk);
-            AddRoundPad(blocks, point, height + RoadSurfaceTop, width * 0.5f, BlockKind.Road);
+            AddRoundPad(blocks, point, ground, -SidewalkDrop, width * 0.5f + setback, BlockKind.Sidewalk);
+            AddRoundPad(blocks, point, ground, RoadSurfaceTop, width * 0.5f, BlockKind.Road);
         }
 
-        void NoteJunction(Vector2 point, float height, float width)
+        void NoteJunction(Vector2 point, float width)
         {
             if (!chunk.Contains(point)) return;
 
             // Every street meeting here computed this point from the same intersection, so it matches exactly.
             int k = junctions.FindIndex(j => j.Point == point);
-            if (k < 0) junctions.Add((point, height, width));
+            if (k < 0) junctions.Add((point, width));
             else if (width > junctions[k].Width) junctions[k] = junctions[k] with { Width = width };
         }
     }
@@ -278,19 +284,44 @@ public sealed class CityGenerator
         blocks.Add(Block.FromFootprint(footprint, low - thickness, high, kind) with { Rise = rise, Thickness = thickness });
     }
 
+    /// <summary>Largest side of one draped tile. Smaller tiles follow the curve of the hills more closely.</summary>
+    private const float MaxDrapedTile = 8f;
+
     /// <summary>
-    /// A flat 16-sided pad (within 2% of a circle) with <paramref name="radius"/> as its inner
-    /// radius. Eight rectangles turned in 22.5° steps, each as long as the inner radius and as
-    /// wide as one side, cover exactly that polygon: no points stick out of the outline.
+    /// A street slab draped over the height surface, split into tiles of at most
+    /// <see cref="MaxDrapedTile"/> so its top tracks the surface closely; neighboring tiles,
+    /// and other slabs overlapping them, then meet flush.
     /// </summary>
-    private static void AddRoundPad(List<Block> blocks, Vector2 center, float top, float radius, BlockKind kind)
+    private static void AddDraped(List<Block> blocks, Obb2 footprint, Func<Vector2, float> ground, float lift, BlockKind kind)
+    {
+        var half = footprint.HalfExtents;
+        int nx = Math.Max(1, (int)MathF.Ceiling(half.X * 2f / MaxDrapedTile));
+        int nz = Math.Max(1, (int)MathF.Ceiling(half.Y * 2f / MaxDrapedTile));
+        var tileHalf = new Vector2(half.X / nx, half.Y / nz);
+
+        for (int z = 0; z < nz; z++)
+        for (int x = 0; x < nx; x++)
+        {
+            var local = new Vector2(-half.X + tileHalf.X * (2 * x + 1), -half.Y + tileHalf.Y * (2 * z + 1));
+            var tile = new Obb2(footprint.ToWorld(local), tileHalf, footprint.Yaw);
+            blocks.Add(Block.Draped(tile, ground, lift, StreetSlabThickness, kind));
+        }
+    }
+
+    /// <summary>
+    /// A 16-sided pad (within 2% of a circle) with <paramref name="radius"/> as its inner
+    /// radius, draped over the height surface. Eight strips turned in 22.5° steps, each as
+    /// long as the inner radius and as wide as one side, cover exactly that polygon.
+    /// </summary>
+    private static void AddRoundPad(List<Block> blocks, Vector2 center, Func<Vector2, float> ground, float lift, float radius,
+        BlockKind kind)
     {
         const int Sides = 16;
         float halfSide = radius * MathF.Tan(MathF.PI / Sides);
         for (int k = 0; k < Sides / 2; k++)
         {
             var strip = new Obb2(center, new Vector2(radius, halfSide), k * 2f * MathF.PI / Sides);
-            blocks.Add(Block.FromFootprint(strip, top - StreetSlabThickness, top, kind));
+            AddDraped(blocks, strip, ground, lift, kind);
         }
     }
 

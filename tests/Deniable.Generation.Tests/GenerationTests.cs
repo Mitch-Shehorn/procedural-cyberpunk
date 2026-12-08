@@ -354,9 +354,9 @@ public static class TerrainTests
                 for (float t = 0f; t <= 1f; t += 0.25f)
                 {
                     var p = Vector2.Lerp(s.A, s.B, t);
-                    float road = s.YA + (s.YB - s.YA) * t;
+                    float road = gen.Roads.StreetHeight(p);
                     float ground = gen.Terrain.SurfaceAt(p.X, p.Y);
-                    Assert.True(ground <= road + 1e-3f, $"ground at {ground} rises through a {roadClass} street at {road} ({p})");
+                    Assert.True(ground <= road - 0.1f, $"ground at {ground} rises through a {roadClass} street at {road} ({p})");
                 }
             }
         }
@@ -401,6 +401,74 @@ public static class TerrainTests
     }
 
     [Test]
+    public static void OverlappingPavedSurfacesMeetFlush()
+    {
+        // Wherever two street, sidewalk or junction tops overlap, they must be at (nearly) the same
+        // height, or a step shows where streets cross.
+        var gen = new CityGenerator(Config, 2026);
+        var paved = new List<Block>();
+        for (int cz = -3; cz <= 3; cz++)
+        for (int cx = -3; cx <= 3; cx++)
+        {
+            paved.AddRange(gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind == BlockKind.Road && b.Rise == RampRise.PerCorner));
+        }
+
+        float worst = 0f;
+        int checks = 0;
+        for (int i = 0; i < paved.Count; i++)
+        {
+            var a = paved[i];
+            var fa = a.Footprint;
+            for (int j = i + 1; j < paved.Count; j++)
+            {
+                var b = paved[j];
+                if (!fa.Overlaps(b.Footprint)) continue;
+
+                // Sample points inside both tops.
+                for (float u = -0.8f; u <= 0.81f; u += 0.4f)
+                for (float v = -0.8f; v <= 0.81f; v += 0.4f)
+                {
+                    var p = fa.ToWorld(new Vector2(u * fa.HalfExtents.X, v * fa.HalfExtents.Y));
+                    if (!b.Footprint.Contains(p)) continue;
+
+                    checks++;
+                    worst = MathF.Max(worst, MathF.Abs(TopHeight(a, p) - TopHeight(b, p)));
+                }
+            }
+        }
+
+        Assert.True(checks > 200, $"only {checks} overlapping street samples");
+        Assert.True(worst < 0.1f, $"overlapping street surfaces differ by up to {worst:F2} m");
+    }
+
+    /// <summary>Height of a block's top at a point, on the same two-triangle split the mesh uses: (0, 1, 2) and (0, 2, 3).</summary>
+    private static float TopHeight(Block block, Vector2 point)
+    {
+        var c = block.Footprint.Corners();
+        var p3 = new Vector3[4];
+        for (int k = 0; k < 4; k++) p3[k] = new Vector3(c[k].X, block.TopAt(k), c[k].Y);
+
+        foreach (var (a, b, d) in new[] { (0, 1, 2), (0, 2, 3) })
+        {
+            if (Barycentric(point, c[a], c[b], c[d], out float wa, out float wb, out float wd))
+            {
+                return wa * p3[a].Y + wb * p3[b].Y + wd * p3[d].Y;
+            }
+        }
+
+        return float.NaN;
+
+        static bool Barycentric(Vector2 p, Vector2 a, Vector2 b, Vector2 c, out float wa, out float wb, out float wc)
+        {
+            float det = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
+            wa = ((b.Y - c.Y) * (p.X - c.X) + (c.X - b.X) * (p.Y - c.Y)) / det;
+            wb = ((c.Y - a.Y) * (p.X - c.X) + (a.X - c.X) * (p.Y - c.Y)) / det;
+            wc = 1f - wa - wb;
+            return wa >= -1e-4f && wb >= -1e-4f && wc >= -1e-4f;
+        }
+    }
+
+    [Test]
     public static void StreetSlabsReachTheGroundBeneathThem()
     {
         var gen = new CityGenerator(Config, 2026);
@@ -416,7 +484,7 @@ public static class TerrainTests
                 foreach (var offset in new[] { side, -side, Vector2.Zero })
                 {
                     var p = Vector2.Lerp(s.A, s.B, t) + offset;
-                    float underside = s.YA + (s.YB - s.YA) * t - 5f;
+                    float underside = gen.Roads.StreetHeight(p) - 5f;
                     float ground = gen.Terrain.SurfaceAt(p.X, p.Y);
                     samples++;
                     Assert.True(ground >= underside - 1e-3f,

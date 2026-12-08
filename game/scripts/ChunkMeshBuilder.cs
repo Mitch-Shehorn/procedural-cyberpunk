@@ -96,18 +96,30 @@ public static class ChunkMeshBuilder
         }
     }
 
-    private static void AddQuad(SurfaceTool tool, Vector3 normal, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    /// <summary>
+    /// Two triangles, (a, b, c) and (a, c, d): the same split the generator assumes for draped
+    /// tops, which need not be flat. Each triangle gets its own normal, facing the side
+    /// <paramref name="facing"/> points to.
+    /// </summary>
+    private static void AddQuad(SurfaceTool tool, Vector3 facing, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
     {
-        AddTriangle(tool, normal, a, b, c);
-        AddTriangle(tool, normal, a, c, d);
+        AddTriangle(tool, facing, a, b, c);
+        AddTriangle(tool, facing, a, c, d);
     }
 
-    /// <summary>Adds a triangle wound so its front face points along <paramref name="normal"/>.</summary>
-    private static void AddTriangle(SurfaceTool tool, Vector3 normal, Vector3 a, Vector3 b, Vector3 c)
+    /// <summary>Adds a triangle wound so its front face points toward <paramref name="facing"/>.</summary>
+    private static void AddTriangle(SurfaceTool tool, Vector3 facing, Vector3 a, Vector3 b, Vector3 c)
     {
+        var cross = (b - a).Cross(c - a);
+        if (cross.LengthSquared() < 1e-10f) return; // no area: nothing to draw
+
+        // The triangle's true normal, turned to face the requested side.
+        var normal = cross.Normalized();
+        if (normal.Dot(facing) < 0f) normal = -normal;
+
         // Godot treats clockwise triangles as front-facing. If (b - a) x (c - a) points along the
         // normal, the triangle is counterclockwise from the front, so swap two vertices.
-        if ((b - a).Cross(c - a).Dot(normal) > 0f) (b, c) = (c, b);
+        if (cross.Dot(normal) > 0f) (b, c) = (c, b);
 
         tool.SetNormal(normal);
         tool.AddVertex(a);
