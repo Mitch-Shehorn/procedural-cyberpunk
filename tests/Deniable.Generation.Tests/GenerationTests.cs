@@ -619,6 +619,126 @@ public static class TerrainTests
     }
 }
 
+public static class EntranceTests
+{
+    private static readonly WorldConfig Config = WorldConfig.Default;
+
+    private static List<(ColumnPlan Plan, Entrance Entrance)> EntrancesIn(CityGenerator gen, int cx, int cz, int radius) =>
+        Enumerable.Range(cx - radius, 2 * radius + 1)
+            .SelectMany(x => Enumerable.Range(cz - radius, 2 * radius + 1).Select(z => gen.PlanColumn(x, z)))
+            .SelectMany(p => p.Entrances.Select(e => (p, e)))
+            .ToList();
+
+    [Test]
+    public static void EntrancesShowUpAcrossTheCity()
+    {
+        var flat = EntrancesIn(new CityGenerator(Config, 2026), 0, 0, 10);
+        Assert.True(flat.Count >= 15, $"only {flat.Count} entrances in 21x21 chunks");
+        Assert.True(flat.Count(p => p.Entrance.Kind == EntranceKind.Stairwell) >= 10, "too few stairwells");
+
+        var hilly = EntrancesIn(new CityGenerator(Config, 1337), -6, 6, 20);
+        Assert.True(hilly.Any(p => p.Entrance.Kind == EntranceKind.HillsidePortal), "no hillside portal around the hilly spawn");
+    }
+
+    [Test]
+    public static void EachEntranceGetsExactlyOneDoor()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        int doors = 0, entrances = 0;
+        for (int cz = -6; cz <= 6; cz++)
+        for (int cx = -6; cx <= 6; cx++)
+        {
+            var plan = gen.PlanColumn(cx, cz);
+            doors += plan.Blocks.Count(b => b.Kind == BlockKind.EntranceDoor);
+            entrances += plan.Entrances.Count;
+        }
+
+        Assert.True(entrances > 0, "no entrances in the sample");
+        Assert.Equal(entrances, doors, "doors and entrances do not match one to one");
+    }
+
+    [Test]
+    public static void StairwellPitsAreDugByEveryChunkTheyReach()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        foreach (var (_, e) in EntrancesIn(gen, 0, 0, 8).Where(p => p.Entrance.Kind == EntranceKind.Stairwell))
+        {
+            foreach (var (i, j) in e.PitCells())
+            {
+                var center = gen.Terrain.CellRect(i, j).Center;
+                var owner = ChunkCoord.FromWorld(center.X, 0f, center.Y, Config);
+                var ground = gen.PlanColumn(owner.X, owner.Z).Blocks
+                    .Where(b => b.Kind == BlockKind.Ground && b.Footprint.Contains(center))
+                    .ToList();
+
+                Assert.Equal(1, ground.Count, $"pit cell ({i}, {j}) has {ground.Count} ground blocks");
+                Assert.True(MathF.Abs(ground[0].Bounds.Max.Y - e.FloorY) < 1e-3f,
+                    $"pit cell ({i}, {j}) is at {ground[0].Bounds.Max.Y}, not dug to {e.FloorY}");
+            }
+        }
+    }
+
+    [Test]
+    public static void NothingIsBuiltInsideAnEntrance()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        var entrances = EntrancesIn(gen, 0, 0, 8).Select(p => p.Entrance).ToList();
+        var blockers = new List<Block>();
+        for (int cz = -9; cz <= 9; cz++)
+        for (int cx = -9; cx <= 9; cx++)
+        {
+            blockers.AddRange(gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind is BlockKind.Building or BlockKind.HighwayPillar or BlockKind.Ramp));
+        }
+
+        foreach (var e in entrances)
+        {
+            var cells = e.Kind == EntranceKind.Stairwell ? e.PitCells() : new[] { e.Cell, e.Step(-1) };
+            foreach (var (i, j) in cells)
+            {
+                var box = new Obb2(gen.Terrain.CellRect(i, j).Center, new Vector2(Config.TerrainCellSize * 0.5f - 0.1f), 0f);
+                var hit = blockers.FirstOrDefault(b => b.Footprint.Overlaps(box));
+                Assert.True(hit == default, $"a {hit.Kind} stands in the {e.Kind} at cell ({i}, {j})");
+            }
+        }
+    }
+
+    [Test]
+    public static void StairsRunFromStreetLevelDownToTheDoor()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        int checkedStairs = 0;
+        foreach (var (plan, e) in EntrancesIn(gen, 0, 0, 8).Where(p => p.Entrance.Kind == EntranceKind.Stairwell))
+        {
+            var top = gen.Terrain.CellRect(e.Cell.I, e.Cell.J).Center;
+            var stairs = plan.Blocks.Single(b => b.Kind == BlockKind.EntranceStairs && b.Footprint.Contains(top));
+            Assert.True(MathF.Abs(stairs.Bounds.Max.Y - e.GroundY) < 1e-3f && MathF.Abs(stairs.Bounds.Min.Y - e.FloorY) < 1e-3f,
+                "stairs do not run from the ground to the pit floor");
+
+            // The stairs start at the verge, level with it.
+            var verge = e.Step(-1);
+            Assert.True(gen.Terrain.Cell(verge.I, verge.J).UnderRoad, "stairwell does not open onto a street verge");
+            float vergeY = gen.Roads.StreetHeight(gen.Terrain.CellRect(verge.I, verge.J).Center);
+            Assert.True(MathF.Abs(vergeY - e.GroundY) < 1.5f, $"stairs start {e.GroundY - vergeY:F1} m off the verge");
+            checkedStairs++;
+        }
+
+        Assert.True(checkedStairs > 0, "no stairwells in the sample");
+    }
+
+    [Test]
+    public static void PortalDoorsFitTheirWalls()
+    {
+        var gen = new CityGenerator(Config, 1337);
+        foreach (var (plan, e) in EntrancesIn(gen, -6, 6, 20).Where(p => p.Entrance.Kind == EntranceKind.HillsidePortal))
+        {
+            var face = (gen.Terrain.CellRect(e.Cell.I, e.Cell.J).Center + gen.Terrain.CellRect(e.Step(-1).I, e.Step(-1).J).Center) * 0.5f;
+            var door = plan.Blocks.Single(b => b.Kind == BlockKind.EntranceDoor && Vector2.Distance(b.Footprint.Center, face) < 0.5f);
+            Assert.True(door.Bounds.Max.Y <= e.GroundY - 0.4f, "portal door pokes above its wall");
+            Assert.True(door.Bounds.Max.Y - e.FloorY >= 2.5f, $"portal door is only {door.Bounds.Max.Y - e.FloorY:F1} m tall");
+        }
+    }
+}
+
 public static class GeometryTests
 {
     [Test]

@@ -55,8 +55,14 @@ public sealed record WorldConfig
     public float RidgeWavelength { get; init; } = 220f;
     public float RidgeAmplitude { get; init; } = 12f;
 
-    /// <summary>Bottom of the terrain cells (they are solid down to here).</summary>
-    public float TerrainBottom { get; init; } = -4f;
+    /// <summary>Bottom of the terrain cells (they are solid down to here, below any stairwell floor).</summary>
+    public float TerrainBottom { get; init; } = -8f;
+
+    /// <summary>Each region of this size gets at most one undercity entrance, at the best spot in it.</summary>
+    public float EntranceRegionSize { get; init; } = 160f;
+
+    /// <summary>Share of regions that get an entrance at all.</summary>
+    public float EntranceChance { get; init; } = 0.7f;
 
     /// <summary>Gap between a road's edge and the buildings facing it (the sidewalk).</summary>
     public float StreetSetback { get; init; } = 2f;

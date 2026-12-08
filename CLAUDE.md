@@ -76,9 +76,14 @@ See README.md for setup and docs/design.md for the design direction.
 
 ## Known gaps / next steps
 
-- Planned next: vertical access (stair towers, doors, shafts) together with the undercity
-  (tunnels at fixed depth below y = 0, reached through those shafts); then highway
-  interchanges with on-ramps. The street-grid tunnels were removed with the old grid.
+- Undercity entrances exist (`Entrances.cs`) but lead nowhere yet: sealed doors. Each
+  160 m region picks its best street-side spot: a hillside portal (a door in a terrace
+  wall reachable on the level from the street; rare, since frontage buildings cover most
+  such walls) or a stairwell (a pit dug one terrace into open ground beside a verge).
+  Their cells are reserved: no buildings, terrace ramps or pillars. The undercity proper
+  (tunnels at fixed depth below y = 0) should start behind these doors.
+- Planned next: vertical access (stair towers, doors, shafts) together with the undercity;
+  then highway interchanges with on-ramps.
 - Buildings are solid: catwalks and rooftops are only reachable in noclip. Next:
   external stair towers and doors (vertical cores), then the validation pass.
 - Chunk building runs on the main thread; move `BuildChunk` to worker threads

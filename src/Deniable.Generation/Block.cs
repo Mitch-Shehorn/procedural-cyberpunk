@@ -15,6 +15,11 @@ public enum BlockKind
     TunnelFloor,
     Ramp,
     Ground,
+    EntranceDoor,
+    EntranceFrame,
+    EntranceSign,
+    EntranceStairs,
+    Railing,
 }
 
 /// <summary>Which way a ramp climbs. A ramp is a wedge inside its bounding box.</summary>
