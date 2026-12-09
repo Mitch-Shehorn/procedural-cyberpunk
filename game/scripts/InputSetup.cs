@@ -18,8 +18,9 @@ public static class InputSetup
         AddKey("sprint", Key.Shift);
         AddKey("descend", Key.Ctrl);
         AddKey("toggle_noclip", Key.N);
-        AddKey("toggle_mouse", Key.Escape);
+        AddKey("pause", Key.Escape);
         AddKey("toggle_debug", Key.F3);
+        AddKey("report", Key.F12);
     }
 
     private static void AddKey(string action, Key key)

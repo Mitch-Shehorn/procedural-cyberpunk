@@ -1,0 +1,53 @@
+DENIABLE - tester build
+=======================
+
+Thanks for testing! This is an early prototype: an endless procedural cyberpunk city to walk
+around in. There are no missions or characters yet. What I want to know is how the city feels.
+
+
+RUNNING IT
+----------
+1. Unzip the whole folder somewhere (keep everything together).
+2. Double-click Deniable.exe.
+3. Windows may warn that it "protected your PC", because the game isn't signed.
+   Click "More info", then "Run anyway".
+
+
+STARTING
+--------
+The start screen has a world seed (letters and numbers). Everyone who types the same seed gets
+the same city, so if you find something, tell me the seed.
+  - Generate world: play the seed in the box (RAINCITY by default).
+  - Generate random: roll a new seed.
+
+
+CONTROLS
+--------
+  WASD           move
+  Mouse          look
+  Shift          sprint
+  Space          jump
+  N              fly mode (noclip): Space up, Ctrl down; N again to walk
+  F3             show or hide the info text (position, district, and so on)
+  F12            save a screenshot for a report (see below)
+  Esc            menu: resume, mouse sensitivity, back to the start screen, quit
+
+
+REPORTING
+---------
+When something looks wrong or feels good, press F12. A screenshot is saved to a folder called
+"Deniable Reports" on your desktop. Its name holds the game version, the seed and where you
+were standing, so I can find the exact spot.
+
+Send me the screenshots with a line or two about each. Useful things to tell me:
+  - anything that looks broken: things poking through each other, holes, floating pieces
+  - places you got stuck or couldn't get to
+  - whether the city feels the right size, and fun to walk around
+  - how smooth it runs (the info text shows frames per second) and your graphics card
+
+
+KNOWN GAPS
+----------
+  - Buildings are solid boxes; only parking garages can be entered and climbed.
+  - Catwalks and rooftops are only reachable in fly mode.
+  - Undercity doors are sealed for now.

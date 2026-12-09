@@ -25,10 +25,30 @@ If your Godot version is not 4.7.2, change the version in the first line of
 | Space | Jump, or fly up in noclip |
 | Ctrl | Fly down in noclip |
 | N | Toggle noclip |
-| Esc | Free or capture the mouse |
+| Esc | Pause menu (resume, mouse sensitivity, start menu, quit) |
 | F3 | Toggle the debug readout |
+| F12 | Save a report screenshot to `Desktop/Deniable Reports` |
 
-Change the world seed on the `Main` node (`Main.WorldSeed`) in the editor.
+The game opens on a start menu with a world seed (letters and digits; the same seed always
+makes the same city). To skip the menu while developing, set **Skip Menu With Seed** on the
+`Main` node in the editor.
+
+## Making a tester build
+
+Push a version tag and GitHub builds the Windows zip and attaches it to a release:
+
+```
+git tag v0.1
+git push origin v0.1
+```
+
+A few minutes later the zip is on the repository's **Releases** page (a pre-release), with
+`READ ME FIRST.txt` (from `docs/testing/`) inside. Download it and share it with testers.
+To try a build without making a release, run **Actions > Tester build > Run workflow**;
+the zip is attached to that run instead.
+
+To export by hand instead: in Godot, **Editor > Manage Export Templates > Download and
+Install** once, then **Project > Export > Windows Desktop > Export Project**.
 
 ## Layout
 
@@ -37,6 +57,8 @@ game/                          Godot project: scenes, scripts, assets
   scripts/WorldStreamer.cs     loads and frees chunks around the player
   scripts/ChunkMeshBuilder.cs  gray-box blocks -> meshes + collision
   scripts/PlayerController.cs  first-person walk + noclip
+  scripts/ui/                  start menu, pause menu, report key, settings
+  export_presets.cfg           Windows export (used by .github/workflows/release.yml)
 src/Deniable.Generation/       engine-free city generator (no Godot types)
 tests/Deniable.Generation.Tests/  determinism and layout tests
 docs/                          design notes

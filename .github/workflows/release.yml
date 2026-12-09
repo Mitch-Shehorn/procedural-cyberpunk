@@ -1,0 +1,89 @@
+name: Tester build
+
+# Builds the Windows tester zip.
+#  - Push a version tag (git tag v0.1 && git push origin v0.1): the zip is attached to a GitHub
+#    release for that tag.
+#  - Or run it by hand (Actions > Tester build > Run workflow): the zip is attached to the run
+#    as an artifact, to try a build without making a release.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # Must match the Godot.NET.Sdk version in game/Deniable.csproj.
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Generator tests
+        run: dotnet run --project tests/Deniable.Generation.Tests
+
+      - name: Name this build
+        id: version
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then version="$GITHUB_REF_NAME"; else version="dev-${GITHUB_SHA::7}"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          sed -i "s|^config/version=.*|config/version=\"$version\"|" game/project.godot
+          grep -n "config/version" game/project.godot
+
+      - name: Download Godot (.NET) and its export templates
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64.zip"
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz"
+          unzip -q godot.zip -d godot
+          godot_bin="$(find "$PWD/godot" -type f -name 'Godot_v*_mono_linux*x86_64' | head -n 1)"
+          chmod +x "$godot_bin"
+          echo "GODOT=$godot_bin" >> "$GITHUB_ENV"
+          templates="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable.mono"
+          mkdir -p "$templates"
+          unzip -q templates.tpz -d templates_unpacked
+          mv templates_unpacked/templates/* "$templates/"
+          ls "$templates" | head
+
+      - name: Export for Windows
+        run: |
+          mkdir -p builds/windows
+          # The first run imports the project's resources; it may exit non-zero on a fresh checkout.
+          "$GODOT" --headless --path game --import || true
+          "$GODOT" --headless --path game --export-release "Windows Desktop" ../builds/windows/Deniable.exe
+          ls -la builds/windows
+
+      - name: Zip it with the tester notes
+        id: zip
+        run: |
+          name="Deniable-${{ steps.version.outputs.version }}-windows"
+          cp "docs/testing/READ ME FIRST.txt" builds/windows/
+          (cd builds && mv windows "$name" && zip -qr "../$name.zip" "$name")
+          echo "file=$name.zip" >> "$GITHUB_OUTPUT"
+          ls -la "$name.zip"
+
+      - name: Attach to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "${{ steps.zip.outputs.file }}" \
+            --title "Deniable $GITHUB_REF_NAME (tester build)" \
+            --notes "Windows tester build. Unzip and run Deniable.exe; see READ ME FIRST.txt inside." \
+            --prerelease
+
+      - name: Attach to this run
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.zip.outputs.file }}
+          path: ${{ steps.zip.outputs.file }}

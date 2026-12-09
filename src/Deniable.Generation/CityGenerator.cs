@@ -84,40 +84,52 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>
-    /// A point on a street, clear of buildings and pillars, in the hilliest spot within
-    /// 1.5 km of the origin, so a new player starts with terraces and slopes in view.
+    /// A point on a street, clear of buildings and pillars, on level ground within 1.5 km of the
+    /// origin, so a new player starts somewhere easy to find their feet: dead flat if possible,
+    /// downtown if possible, and nearer the origin otherwise.
     /// </summary>
     public Vector3 FindSpawnPoint()
     {
         var target = Vector2.Zero;
-        float bestRelief = -1f;
+        (float Relief, int District, float Distance) best = (float.MaxValue, int.MaxValue, float.MaxValue);
         for (int z = -1536; z <= 1536; z += 128)
         for (int x = -1536; x <= 1536; x += 128)
         {
             float low = float.MaxValue, high = float.MinValue;
-            for (int dz = -96; dz <= 96; dz += 96)
-            for (int dx = -96; dx <= 96; dx += 96)
+            for (int dz = -96; dz <= 96; dz += 48)
+            for (int dx = -96; dx <= 96; dx += 48)
             {
-                float level = Heightfield.Level(x + dx, z + dz);
-                low = MathF.Min(low, level);
-                high = MathF.Max(high, level);
+                float h = Heightfield.Height(x + dx, z + dz);
+                low = MathF.Min(low, h);
+                high = MathF.Max(high, h);
             }
 
-            if (high - low > bestRelief)
+            var score = (high - low, SpawnDistrictRank(Districts.GetDistrict(x, z)), MathF.Sqrt((float)x * x + (float)z * z));
+            if (score.CompareTo(best) < 0)
             {
-                bestRelief = high - low;
+                best = score;
                 target = new Vector2(x, z);
             }
         }
 
         var area = Rect2.Around(target, target, 96f);
-        var best = Roads.EdgesNear(area, RoadClass.Local)
+        var segment = Roads.EdgesNear(area, RoadClass.Local)
             .Concat(Roads.EdgesNear(area, RoadClass.Arterial))
             .SelectMany(e => e.Segments)
             .OrderBy(s => Vector2.DistanceSquared(s.Midpoint, target))
             .First();
-        return new Vector3(best.Midpoint.X, (best.YA + best.YB) * 0.5f + 1f, best.Midpoint.Y);
+        return new Vector3(segment.Midpoint.X, (segment.YA + segment.YB) * 0.5f + 1f, segment.Midpoint.Y);
     }
+
+    /// <summary>Where a new player would rather start: downtown first, the Slag last.</summary>
+    private static int SpawnDistrictRank(DistrictType district) => district switch
+    {
+        DistrictType.CorpCore => 0,
+        DistrictType.Market => 1,
+        DistrictType.Residential => 2,
+        DistrictType.Industrial => 3,
+        _ => 4,
+    };
 
     private ColumnPlan GenerateColumn(int cx, int cz)
     {

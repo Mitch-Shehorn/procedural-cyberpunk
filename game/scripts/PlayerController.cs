@@ -4,7 +4,7 @@ namespace Deniable;
 
 /// <summary>
 /// First-person walker with a noclip fly mode for inspecting the generator.
-/// N toggles noclip, Esc frees the mouse.
+/// N toggles noclip. (Esc opens the pause menu, which frees the mouse.)
 /// </summary>
 public partial class PlayerController : CharacterBody3D
 {
@@ -67,12 +67,6 @@ public partial class PlayerController : CharacterBody3D
             var look = _camera.Rotation;
             look.X = Mathf.Clamp(look.X - motion.Relative.Y * MouseSensitivity, -1.5f, 1.5f);
             _camera.Rotation = look;
-        }
-        else if (@event.IsActionPressed("toggle_mouse"))
-        {
-            Input.MouseMode = Input.MouseMode == Input.MouseModeEnum.Captured
-                ? Input.MouseModeEnum.Visible
-                : Input.MouseModeEnum.Captured;
         }
         else if (@event.IsActionPressed("toggle_noclip"))
         {
