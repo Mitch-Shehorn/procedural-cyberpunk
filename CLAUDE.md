@@ -59,7 +59,9 @@ See README.md for setup and docs/design.md for the design direction.
   smooth unterraced ground), so crossing and meeting streets always agree. Cells under a
   street or its sidewalks become paved verges, draped just under the sidewalk
   (`TerrainMap.VergeDrop`), so the ground slopes with the street instead of stepping;
-  terrain yields to streets, never the other way round. A ground cell squeezed between
+  terrain yields to streets, never the other way round. Verge cells wholly under one piece of a street's own paving,
+  with paved cells all round, are `Hidden` and not built; flat ground cells of one height are
+  merged into larger boxes (`AddTerrain`). A ground cell squeezed between
   paving and higher ground, or boxed in by paving, is paved too (`TerrainMap.CloseGaps`,
   worked out with a margin around each block so blocks agree); otherwise it showed as a
   square pit beside the street.
@@ -107,7 +109,9 @@ See README.md for setup and docs/design.md for the design direction.
   around their center. `Obb2` is the matching 2D footprint; `Block.Footprint` and
   `Obb2.Corners()` are the single source of truth for rotation, and the mesh builder
   uses them rather than redoing the math. New block kinds need a color in
-  `ChunkMeshBuilder.ColorFor` (unknown kinds render magenta).
+  `ChunkMeshBuilder.ColorFor` (unknown kinds render magenta). Kinds that always rest on the ground or on
+  paving (`ChunkMeshBuilder.RestsOnGround`) get no underside, drawn or solid; a new kind that
+  can be seen from below must stay out of that list.
 - Enum values in `BlockKind` and salts in `DeterministicHash.Salt` are append-only.
 
 ## Game shell

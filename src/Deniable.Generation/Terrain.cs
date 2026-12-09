@@ -147,6 +147,7 @@ public sealed class TerrainMap
         int i0 = bi * n - m, j0 = bj * n - m;
         var area = new Rect2(i0 * CellSize, j0 * CellSize, (i0 + size) * CellSize, (j0 + size) * CellSize);
         var paved = new bool[size * size];
+        var covered = new bool[size * size];
 
         foreach (var roadClass in new[] { RoadClass.Local, RoadClass.Arterial })
         {
@@ -160,10 +161,44 @@ public sealed class TerrainMap
                     MarkPaved(atJunction
                         ? Obb2.AlongSegment(s.A, s.B, reach * 1.03f, reach * 1.03f)
                         : Obb2.AlongSegment(s.A, s.B, reach, 0f));
+                    MarkCovered(Obb2.AlongSegment(s.A, s.B, reach, 0f), null, 0f);
 
                     // The outside of a bend is paved by a joint piece.
                     if (s.Index > 0 && Obb2.Joint(edge.Segments[s.Index - 1].A, s.A, s.B, reach) is { } joint) MarkPaved(joint);
                 }
+
+                // Each end has a round pad at least this street's width (wider if a wider street meets it there).
+                MarkCovered(null, edge.Points[0], reach);
+                MarkCovered(null, edge.Points[^1], reach);
+            }
+        }
+
+        // Cells wholly inside one piece of a street's paving (its strip, or the disc of a pad).
+        void MarkCovered(Obb2? strip, Vector2? padCenter, float padRadius)
+        {
+            var bounds = strip is { } s ? s.Bounds() : Rect2.Around(padCenter!.Value, padCenter.Value, padRadius);
+            if (!bounds.Overlaps(area)) return;
+
+            int ci0 = Math.Max(i0, (int)MathF.Floor(bounds.MinX / CellSize)), ci1 = Math.Min(i0 + size - 1, (int)MathF.Floor(bounds.MaxX / CellSize));
+            int cj0 = Math.Max(j0, (int)MathF.Floor(bounds.MinZ / CellSize)), cj1 = Math.Min(j0 + size - 1, (int)MathF.Floor(bounds.MaxZ / CellSize));
+            for (int cj = cj0; cj <= cj1; cj++)
+            for (int ci = ci0; ci <= ci1; ci++)
+            {
+                int k = (cj - j0) * size + (ci - i0);
+                if (covered[k]) continue;
+
+                var rect = CellRect(ci, cj);
+                bool inside = true;
+                foreach (var corner in new[] { new Vector2(rect.MinX, rect.MinZ), new Vector2(rect.MaxX, rect.MinZ), new Vector2(rect.MinX, rect.MaxZ), new Vector2(rect.MaxX, rect.MaxZ) })
+                {
+                    if (strip is { } piece ? !piece.Contains(corner) : Vector2.Distance(corner, padCenter!.Value) > padRadius)
+                    {
+                        inside = false;
+                        break;
+                    }
+                }
+
+                covered[k] = inside;
             }
         }
 
@@ -197,7 +232,8 @@ public sealed class TerrainMap
         for (int di = 0; di < n; di++)
         {
             int k = (dj + m) * size + di + m;
-            cells[dj * n + di] = new TerrainCell(i0 + m + di, j0 + m + dj, tops[k], paved[k]);
+            bool hidden = paved[k] && covered[k] && paved[k + 1] && paved[k - 1] && paved[k + size] && paved[k - size];
+            cells[dj * n + di] = new TerrainCell(i0 + m + di, j0 + m + dj, tops[k], paved[k], hidden);
         }
 
         return cells;
@@ -324,4 +360,8 @@ public sealed class TerrainMap
 /// over the street surface (under a street or its sidewalks, or a gap beside them too small to
 /// stand as a terrace).
 /// </summary>
-public readonly record struct TerrainCell(int I, int J, float Top, bool UnderRoad);
+/// <param name="Hidden">
+/// Paved, and wholly under a street's own paving with paved cells all around, so its verge would
+/// never be seen and is not built.
+/// </param>
+public readonly record struct TerrainCell(int I, int J, float Top, bool UnderRoad, bool Hidden = false);
