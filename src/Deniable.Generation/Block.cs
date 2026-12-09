@@ -13,11 +13,13 @@ public enum BlockKind
     HighwayPillar,
     Earth,
     TunnelFloor,
+    /// <summary>The walkable slope of a staircase (terrace stairs): solid but not drawn; its <see cref="Stairs"/> are drawn instead.</summary>
     Ramp,
     Ground,
     EntranceDoor,
     EntranceFrame,
     EntranceSign,
+    /// <summary>The walkable slope of a stairwell's stairs: solid but not drawn, like <see cref="Ramp"/>.</summary>
     EntranceStairs,
     Railing,
     GarageDeck,
@@ -26,6 +28,12 @@ public enum BlockKind
     ParkingLot,
     ParkingMarking,
     GarageRamp,
+
+    /// <summary>The steps of a staircase, drawn only: people walk on its slope (a Ramp or EntranceStairs wedge), which is not drawn.</summary>
+    Stairs,
+
+    /// <summary>The solid side wall of a staircase or car ramp.</summary>
+    StairWall,
 }
 
 /// <summary>Which way a ramp climbs. A ramp is a wedge inside its bounding box.</summary>

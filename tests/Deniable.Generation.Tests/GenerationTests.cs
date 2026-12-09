@@ -1122,3 +1122,53 @@ public static class TerrainCleanupTests
         }
     }
 }
+
+public static class StairTests
+{
+    [Test]
+    public static void StairsLeadSomewhereAndStayClearOfEverything()
+    {
+        // Every terrace staircase: nothing solid in its run (no highway pillar, building, garage or
+        // parking), and level ground beyond its top, not another wall or a building.
+        var config = WorldConfig.Default;
+        foreach (ulong seed in new ulong[] { 1337, 7 })
+        {
+            var gen = new CityGenerator(config, seed);
+            var blocks = new List<Block>();
+            for (int cz = -8; cz < 8; cz++)
+            for (int cx = -8; cx < 8; cx++)
+            {
+                blocks.AddRange(gen.PlanColumn(cx, cz).Blocks);
+            }
+
+            var blockers = blocks.Where(b => b.Kind is BlockKind.HighwayPillar or BlockKind.Building or BlockKind.GarageDeck
+                or BlockKind.GaragePillar or BlockKind.ParkingLot).ToList();
+            int stairs = 0;
+            foreach (var slope in blocks.Where(b => b.Kind == BlockKind.Ramp))
+            {
+                stairs++;
+                var (di, dj) = slope.Rise switch
+                {
+                    RampRise.TowardPositiveX => (1, 0),
+                    RampRise.TowardNegativeX => (-1, 0),
+                    RampRise.TowardPositiveZ => (0, 1),
+                    _ => (0, -1),
+                };
+
+                var run = slope.Footprint.Shrink(0.3f);
+                var hit = blockers.FirstOrDefault(b => b.Footprint.Overlaps(run, tolerance: 0f)
+                                                       && b.Bounds.Max.Y > slope.Bounds.Min.Y && b.Bounds.Min.Y < slope.Bounds.Max.Y);
+                Assert.True(hit == default, $"seed {seed}: stairs at {slope.Footprint.Center} run into a {hit.Kind}");
+
+                // The cell past the top landing (the slope ends half a tread short of the top cell's far edge).
+                var center = new Vector2(slope.Bounds.Center.X, slope.Bounds.Center.Z) + new Vector2(di, dj) * (config.TerrainCellSize * 2f + 0.2f);
+                var (i, j) = gen.Terrain.CellAt(center.X, center.Y);
+                var beyond = gen.Terrain.Cell(i, j);
+                Assert.True(MathF.Abs(beyond.Top - slope.Bounds.Max.Y) < 0.6f,
+                    $"seed {seed}: stairs at {slope.Footprint.Center} climb onto a ledge: the ground beyond the top is at {beyond.Top}, not {slope.Bounds.Max.Y}");
+            }
+
+            Assert.True(stairs >= 5, $"seed {seed}: only {stairs} terrace stairs to check");
+        }
+    }
+}

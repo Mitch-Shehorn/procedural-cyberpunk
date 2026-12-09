@@ -128,9 +128,62 @@ public sealed partial class CityGenerator
                 var back = Terrain.CellRect(i - di, j - dj);
                 var run = new Rect2(MathF.Min(here.MinX, back.MinX), MathF.Min(here.MinZ, back.MinZ),
                     MathF.Max(here.MaxX, back.MaxX), MathF.Max(here.MaxZ, back.MaxZ));
-                blocks.Add(new Block(Aabb.FromRect(run, level, level + Config.TerraceStep), BlockKind.Ramp, rise));
+                AddStairs(blocks, run, level, level + Config.TerraceStep, rise, BlockKind.Ramp, walls: true);
                 break;
             }
+        }
+    }
+
+    private const float StairRiser = 0.2f;
+    private const float StairWallThickness = 0.25f;
+    private const float StairWallHeight = 1f;
+
+    /// <summary>
+    /// A staircase from <paramref name="low"/> to <paramref name="high"/> over the axis-aligned
+    /// <paramref name="run"/>, climbing toward <paramref name="climb"/>: about 20 cm risers, drawn
+    /// as solid steps (<see cref="BlockKind.Stairs"/>), with solid side walls if asked.
+    ///
+    /// People walk on a smooth slope instead (a wedge of <paramref name="slopeKind"/>, solid but
+    /// not drawn), since the player cannot climb steps. It is shifted half a tread toward the
+    /// foot so it runs through the middle of every riser: the steps stand at most half a riser
+    /// above or below it.
+    /// </summary>
+    private static void AddStairs(List<Block> blocks, Rect2 run, float low, float high, RampRise climb, BlockKind slopeKind, bool walls)
+    {
+        bool alongX = climb is RampRise.TowardPositiveX or RampRise.TowardNegativeX;
+        float sign = climb is RampRise.TowardPositiveX or RampRise.TowardPositiveZ ? 1f : -1f;
+        float length = alongX ? run.MaxX - run.MinX : run.MaxZ - run.MinZ;
+        float foot = alongX ? (sign > 0f ? run.MinX : run.MaxX) : (sign > 0f ? run.MinZ : run.MaxZ);
+        float acrossMin = alongX ? run.MinZ : run.MinX, acrossMax = alongX ? run.MaxZ : run.MaxX;
+
+        int steps = Math.Max(1, (int)MathF.Round((high - low) / StairRiser));
+        float tread = length / steps, riser = (high - low) / steps;
+
+        // From a to b along the climb (0 at the foot), and c to d across it.
+        Rect2 Span(float a, float b, float c, float d)
+        {
+            float p = foot + sign * a, q = foot + sign * b;
+            return alongX
+                ? new Rect2(MathF.Min(p, q), c, MathF.Max(p, q), d)
+                : new Rect2(c, MathF.Min(p, q), d, MathF.Max(p, q));
+        }
+
+        blocks.Add(new Block(Aabb.FromRect(Span(-tread * 0.5f, length - tread * 0.5f, acrossMin, acrossMax), low, high), slopeKind, climb));
+
+        float inset = walls ? StairWallThickness : 0f;
+        for (int k = 0; k < steps; k++)
+        {
+            var step = Span(k * tread, (k + 1) * tread, acrossMin + inset, acrossMax - inset);
+            blocks.Add(new Block(Aabb.FromRect(step, low, low + (k + 1) * riser), BlockKind.Stairs));
+        }
+
+        if (!walls) return;
+
+        foreach (var (c, d) in new[] { (acrossMin, acrossMin + inset), (acrossMax - inset, acrossMax) })
+        {
+            var strip = Span(0f, length, c, d);
+            blocks.Add(new Block(Aabb.FromRect(strip, low, low + StairWallHeight), BlockKind.StairWall));
+            blocks.Add(new Block(Aabb.FromRect(strip, low + StairWallHeight, high + StairWallHeight), BlockKind.StairWall, climb));
         }
     }
 
@@ -139,8 +192,10 @@ public sealed partial class CityGenerator
 
     /// <summary>
     /// A random score if a ramp could climb from cell (i, j) in direction (di, dj): open ground
-    /// at the foot of a straight terrace wall, with the cell behind free for the rest of the run.
-    /// Null if not. Depends only on the cell and its surroundings, so neighboring columns agree.
+    /// at the foot of a straight terrace wall, with the cell behind free for the rest of the run,
+    /// level open ground two cells deep at both the top and the foot (so the stairs never meet
+    /// another wall or a building), and no highway pillar in the way. Null if not. Depends only
+    /// on the cell and its surroundings, so neighboring columns agree.
     /// </summary>
     private ulong? RampScore(int i, int j, int di, int dj, HashSet<(int, int)> reserved)
     {
@@ -153,7 +208,61 @@ public sealed partial class CityGenerator
         // (The column's reserved cells reach well past it: far enough for neighbors compared along a wall.)
         if (reserved.Contains((i, j)) || reserved.Contains((i + di, j + dj)) || reserved.Contains((i - di, j - dj))) return null;
 
+        // Somewhere to go at both ends: the cell past the top landing, and the cell before the foot.
+        if (!ClearAt(i + 2 * di, j + 2 * dj, level + Config.TerraceStep) || !ClearAt(i - 2 * di, j - 2 * dj, level)) return null;
+
+        // No pillar on the stairs, nor on the ground you walk up to them from or step off onto.
+        var approach = Terrain.CellRect(i - 2 * di, j - 2 * dj);
+        var landing = Terrain.CellRect(i + 2 * di, j + 2 * dj);
+        var corridor = new Rect2(MathF.Min(approach.MinX, landing.MinX), MathF.Min(approach.MinZ, landing.MinZ),
+            MathF.Max(approach.MaxX, landing.MaxX), MathF.Max(approach.MaxZ, landing.MaxZ));
+        if (NearHighwayPillar(corridor)) return null;
+
         return Hash(WorldSeed, Salt.TerraceRamp, i, j, di * 3 + dj);
+
+        // Level with the stairs' end (a paved verge may sit a little off a terrace), and free to walk onto.
+        bool ClearAt(int ci, int cj, float height) =>
+            MathF.Abs(Terrain.Cell(ci, cj).Top - height) < 0.6f && IsLotFree(ci, cj) && !reserved.Contains((ci, cj));
+    }
+
+    private const int MaxCachedPillarBlocks = 2_048;
+
+    private readonly BoundedCache<(int, int), Vector2[]> _pillarSpots = new(MaxCachedPillarBlocks);
+
+    /// <summary>
+    /// Whether a highway pillar may stand within reach of <paramref name="area"/>. Counts every spot
+    /// a pillar could go (under every other highway piece), whether or not one was built there.
+    /// </summary>
+    private bool NearHighwayPillar(Rect2 area)
+    {
+        const float Reach = 1.5f; // a pillar's half-width, turned any way
+        var zone = area.Expand(Reach);
+        var (b0x, b0z) = BlockOf(zone.MinX, zone.MinZ);
+        var (b1x, b1z) = BlockOf(zone.MaxX, zone.MaxZ);
+        for (int bz = b0z; bz <= b1z; bz++)
+        for (int bx = b0x; bx <= b1x; bx++)
+        {
+            foreach (var spot in PillarSpotsIn(bx, bz))
+            {
+                if (zone.Contains(spot)) return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Where highway pillars may stand in the chunk-sized block (bx, bz): the midpoint of every other piece of highway. Cached.</summary>
+    private Vector2[] PillarSpotsIn(int bx, int bz)
+    {
+        if (_pillarSpots.TryGetValue((bx, bz), out var cached)) return cached;
+
+        var rect = Config.ChunkRect(bx, bz);
+        var spots = Roads.EdgesNear(rect, RoadClass.Highway)
+            .SelectMany(e => e.Segments)
+            .Where(s => s.Index % 2 == 0 && rect.Contains(s.Midpoint))
+            .Select(s => s.Midpoint)
+            .ToArray();
+        return _pillarSpots.Set((bx, bz), spots);
     }
 
     /// <summary>

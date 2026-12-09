@@ -63,9 +63,16 @@ See README.md for setup and docs/design.md for the design direction.
   paving and higher ground, or boxed in by paving, is paved too (`TerrainMap.CloseGaps`,
   worked out with a margin around each block so blocks agree); otherwise it showed as a
   square pit beside the street.
-- Terrace ramps go only in the middle of straight terrace walls (the cells either side face
-  the same wall), and along each wall only the best-scoring spot within 5 cells either way
-  gets one (`AddTerraceRamps`, `RampScore`). Highways have their own height surface
+- Stairs (`AddStairs`): about 20 cm risers drawn as solid steps (`Stairs`, drawn but not
+  solid) with side walls (`StairWall`), over a smooth slope people actually walk on (`Ramp`
+  for terrace stairs, `EntranceStairs` for stairwells: solid but never drawn), since the
+  player cannot climb steps. The slope is shifted half a tread toward the foot so the steps
+  stay within half a riser of it. Garage ramps (`GarageRamp`) stay smooth and drawn, for cars,
+  with low side walls.
+- Terrace stairs go only in the middle of straight terrace walls (the cells either side face
+  the same wall), with level open ground two cells deep at both ends and no highway pillar
+  spot near the stairs or their ends; along each wall only the best-scoring spot within 5
+  cells either way gets one (`AddTerraceRamps`, `RampScore`). Highways have their own height surface
   (`RoadNetwork.HighwayHeight`: 30 m above the ground averaged over a wide cross).
 - Sloped surfaces are `Block.Rise` shapes: wedges (terrace ramps and stairs, flat
   underneath) and draped slabs (`RampRise.PerCorner`: each top corner at its own height,

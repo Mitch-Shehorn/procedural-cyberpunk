@@ -290,7 +290,7 @@ public sealed partial class CityGenerator
             (0, 1) => RampRise.TowardNegativeZ,
             _ => RampRise.TowardPositiveZ,
         };
-        blocks.Add(new Block(Aabb.FromRect(run, floor, ground), BlockKind.EntranceStairs, climb));
+        AddStairs(blocks, run, floor, ground, climb, BlockKind.EntranceStairs, walls: false);
 
         // The sealed door at the far end of the landing, facing back up the stairs.
         var landing = e.Step(Entrance.PitLength - 1);

@@ -36,6 +36,7 @@ public sealed partial class CityGenerator
     private const float ParapetHeight = 1.05f;
     private const float ParapetThickness = 0.25f;
     private const float RailingThickness = 0.1f;
+    private const float RampWallThickness = 0.2f;
 
     /// <summary>Parking stands at most this far above the paving it covers (more, and the lot gets a building).</summary>
     private const float MaxParkingStep = 0.1f;
@@ -125,11 +126,14 @@ public sealed partial class CityGenerator
             var (x0, x1, z0, z1, climbsPlusX) = RampSpan(k, L, W);
             float low = site.DeckTop(k), high = site.DeckTop(k + 1);
 
-            // The ramp from deck k to deck k + 1.
-            blocks.Add(Block.FromFootprint(Local(f, x0, x1, z0, z1), low, high, BlockKind.GarageRamp) with
+            // The ramp from deck k to deck k + 1, with a low wall along each side.
+            var climb = climbsPlusX ? RampRise.TowardPositiveX : RampRise.TowardNegativeX;
+            blocks.Add(Block.FromFootprint(Local(f, x0, x1, z0, z1), low, high, BlockKind.GarageRamp) with { Rise = climb });
+            foreach (var (c, d) in new[] { (z0, z0 + RampWallThickness), (z1 - RampWallThickness, z1) })
             {
-                Rise = climbsPlusX ? RampRise.TowardPositiveX : RampRise.TowardNegativeX,
-            });
+                AddSlab(blocks, f, x0, x1, c, d, low, low + ParapetHeight, BlockKind.StairWall);
+                blocks.Add(Block.FromFootprint(Local(f, x0, x1, c, d), low + ParapetHeight, high + ParapetHeight, BlockKind.StairWall) with { Rise = climb });
+            }
 
             // Deck k + 1, with a hole where this ramp arrives through it.
             float top = high, bottom = high - GarageDeckThickness;
