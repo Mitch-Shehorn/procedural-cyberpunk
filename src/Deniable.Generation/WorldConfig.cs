@@ -36,11 +36,11 @@ public sealed record WorldConfig
     /// <summary>Height of the elevated highway deck above the terrain at its intersections.</summary>
     public float HighwayDeckHeight { get; init; } = 30f;
 
-    /// <summary>Terrain is built from square cells of this size, each flat at one terrace level.</summary>
+    /// <summary>Site cells: the square lattice undercity entrances are laid out on (see <see cref="TerrainMap"/>).</summary>
     public float TerrainCellSize { get; init; } = 4f;
 
-    /// <summary>Terraces step by this much: one building floor.</summary>
-    public float TerraceStep { get; init; } = 4f;
+    /// <summary>Spacing of the ground mesh's points (see <see cref="GroundBuilder"/>). Must divide <see cref="ChunkSize"/>.</summary>
+    public float GroundGridSpacing { get; init; } = 2f;
 
     /// <summary>Highest the ground rises. The lowlands sit at y = 0; the undercity stays below that.</summary>
     public float TerrainMaxHeight { get; init; } = 64f;
@@ -63,7 +63,7 @@ public sealed record WorldConfig
     /// </summary>
     public float TerrainEdgeSoftness { get; init; } = 6f;
 
-    /// <summary>Bottom of the terrain cells (they are solid down to here, below any stairwell floor).</summary>
+    /// <summary>How far down highway pillars reach: well below the ground and any stairwell floor.</summary>
     public float TerrainBottom { get; init; } = -8f;
 
     /// <summary>Each region of this size gets at most one undercity entrance, at the best spot in it.</summary>

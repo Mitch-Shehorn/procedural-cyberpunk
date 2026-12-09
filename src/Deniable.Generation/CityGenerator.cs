@@ -4,10 +4,10 @@ namespace Deniable.Generation;
 
 /// <summary>
 /// Builds the city one chunk column at a time, connections first:
-///   1. Infrastructure: terraced ground, streets and highways (CityGenerator.Infrastructure.cs)
+///   1. Infrastructure: the ground, streets and highways (CityGenerator.Infrastructure.cs, Ground.cs)
 ///   2. Massing: lots along every street frontage, one building per surviving lot (CityGenerator.Lots.cs),
 ///      or parking: surface lots and walkable garages (CityGenerator.Parking.cs)
-///   3. Connectors: catwalks, terrace ramps (CityGenerator.Connectors.cs) and undercity entrances (Entrances.cs)
+///   3. Connectors: catwalks (CityGenerator.Connectors.cs) and undercity entrances (Entrances.cs)
 ///   4. Module fill (not yet): swap boxes for modular-kit pieces
 ///   5. Dressing (not yet): props, signs, lights
 ///   6. Validation (not yet): pathfind street to roof to tunnel and patch dead ends
@@ -73,7 +73,31 @@ public sealed partial class CityGenerator
             if (block.Bounds.ClipY(bottom, top) is { } clipped) blocks.Add(block with { Bounds = clipped });
         }
 
-        return new ChunkData { Coord = coord, District = plan.District, Blocks = blocks };
+        return new ChunkData { Coord = coord, District = plan.District, Blocks = blocks, Ground = GroundInBand(plan.Ground, coord.Y) };
+    }
+
+    /// <summary>
+    /// The ground triangles belonging to one band: each goes to the band holding its lowest point,
+    /// but never below band 0, so the lowlands (just under y = 0) load with the streets on them.
+    /// </summary>
+    private GroundMesh GroundInBand(GroundMesh ground, int band)
+    {
+        var positions = new List<Vector3>();
+        var normals = new List<Vector3>();
+        for (int k = 0; k < ground.Positions.Length; k += 3)
+        {
+            float low = MathF.Min(ground.Positions[k].Y, MathF.Min(ground.Positions[k + 1].Y, ground.Positions[k + 2].Y));
+            int home = Math.Clamp((int)MathF.Floor(MathF.Max(low, 0f) / Config.BandHeight), Math.Max(0, Config.MinBand), Config.MaxBand);
+            if (home != band) continue;
+
+            for (int v = 0; v < 3; v++)
+            {
+                positions.Add(ground.Positions[k + v]);
+                normals.Add(ground.Normals[k + v]);
+            }
+        }
+
+        return positions.Count == 0 ? GroundMesh.Empty : new GroundMesh(positions.ToArray(), normals.ToArray());
     }
 
     /// <summary>The full plan for the column at chunk (cx, cz). Cached.</summary>
@@ -142,18 +166,13 @@ public sealed partial class CityGenerator
 
         var blocks = new List<Block>();
 
-        // Undercity entrances near this chunk: their pits shape the ground, and nothing else may use their cells.
-        // (48 m out: terrace ramps compare spots up to 24 m along a wall, and an entrance reserves cells up to 24 m from its anchor.)
-        var entrances = EntrancesNear(chunk.Expand(48f));
+        // Undercity entrances near this chunk: their pits are dug into the ground, and nothing else may use their cells.
+        // (32 m out: an entrance reserves cells up to about 24 m from its anchor.)
+        var entrances = EntrancesNear(chunk.Expand(32f));
         var reserved = entrances.SelectMany(e => e.ReservedCells()).ToHashSet();
-        var pits = new Dictionary<(int, int), float>();
-        foreach (var e in entrances)
-        {
-            foreach (var cell in e.PitCells()) pits[cell] = e.FloorY;
-        }
 
-        // 1. Infrastructure: terraced ground, then the roads cut into it
-        AddTerrain(blocks, chunk, pits);
+        // 1. Infrastructure: the ground (with what is dug into it cut out), then the roads on it
+        var ground = BuildGround(cx, cz, entrances);
         var ownedRoads = new List<RoadSegment>();
         AddStreets(blocks, ownedRoads, chunk, streets);
         AddHighways(blocks, ownedRoads, chunk, highways, streets, reserved);
@@ -168,9 +187,8 @@ public sealed partial class CityGenerator
 
         AddParking(blocks, parking);
 
-        // 3. Connectors: catwalks between buildings (never through a garage), ramps between terraces, undercity entrances
+        // 3. Connectors: catwalks between buildings (never through a garage), undercity entrances
         AddCatwalks(blocks, buildings, parking);
-        AddTerraceRamps(blocks, chunk, reserved);
         AddEntrances(blocks, chunk, entrances);
 
         var center = chunk.Center;
@@ -184,6 +202,7 @@ public sealed partial class CityGenerator
             Parking = parking,
             Entrances = entrances.Where(e => chunk.Contains(Terrain.CellRect(e.Cell.I, e.Cell.J).Center)).ToList(),
             Blocks = blocks,
+            Ground = ground,
         };
     }
 

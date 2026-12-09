@@ -82,30 +82,31 @@ The world is split into 64 m chunks, and each chunk into 32 m vertical **bands**
 (band -1 is the undercity, band 0 starts at street level). Each chunk column is planned
 connections first, then cut into bands:
 
-1. **Infrastructure:** terraced ground first: hills from seeded noise, stepped into 4 m
-   terraces on a 4 m grid, never below street level (y = 0). Then a road network built
-   from three jittered lattices:
-   - **local streets** (56 m spacing): district rules decide how far intersections
+1. **Infrastructure:** the ground first: smooth hills from seeded noise, never below street
+   level (y = 0), as a mesh with a point every 2 m. Then a road network built from three
+   jittered lattices:
+   - **local streets** (72 m spacing): district rules decide how far intersections
      wander, how often streets are missing or diagonal, and how much they bow, so corp
      cores come out as rough grids and the Slag as a tangle; the whole grid also bends
      gently over long distances
-   - **arterials** (224 m): wide, sweeping roads that cut across districts
+   - **arterials** (288 m): wide, sweeping roads that cut across districts
    - **highways** (768 m): long elevated curves on pillars, riding about 30 m above the
      ground and never dead-ending
 
    Streets follow the smooth shape of the hills (so crossing streets always meet at the
-   same height), as slabs with sidewalks and a round pad at every intersection. The
-   ground is cut or filled to meet them, leaving retaining walls where streets run
-   through hillsides.
+   same height), as slabs with sidewalks and a round pad at every intersection, with the
+   ground just under the sidewalks.
 2. **Massing:** lots line both sides of every street, facing it, with a second row
    behind the frontage that fills block interiors. Lots shrink to clear roads; where
    lots compete for ground, arterial frontage beats side streets, which beat back lots.
    Each lot gets a building whose height comes from its district; on a slope it stands
-   on the highest ground under it, with its foundation exposed on the downhill side.
-3. **Connectors:** catwalks and skybridges between nearby buildings, ramps between
-   terraces in open ground, and undercity entrances (sealed for now): stairwells dug into
-   open ground beside sidewalks, and portals in terrace walls, one at the best spot in
-   each 160 m region
+   on the highest ground under it, with its foundation exposed on the downhill side. Some
+   lots become parking: surface lots and walkable garages, level with the sidewalk at the
+   front, dug into the hill behind or raised on a foundation, inside concrete retaining
+   walls.
+3. **Connectors:** catwalks and skybridges between nearby buildings, and undercity
+   entrances (sealed for now): concrete stairwell pits dug into open ground beside
+   sidewalks, one at the best spot in each 160 m region
 4. Vertical access, the undercity itself, module fill, dressing and reachability
    validation come next
 

@@ -2,16 +2,13 @@ using System.Numerics;
 
 namespace Deniable.Generation;
 
-// Stage 1, infrastructure: terraced ground, streets with sidewalks and junction pads, highways.
+// Stage 1, infrastructure: the ground, streets with sidewalks and junction pads, highways.
 public sealed partial class CityGenerator
 {
     /// <summary>The road surface sits this far above the height surface it is draped over.</summary>
     private const float RoadSurfaceTop = 0.02f;
 
-    /// <summary>
-    /// How thick a street slab is. It reaches down past the ground under any part of the
-    /// street (terrain cells meet the street's lowest point within them), so no gap shows.
-    /// </summary>
+    /// <summary>How thick a street slab is: deep enough that its sides never show a gap above the ground beside it.</summary>
     private const float StreetSlabThickness = 5f;
 
     /// <summary>The sidewalk sits a hair below the road so the two never flicker; too small to trip on.</summary>
@@ -29,75 +26,31 @@ public sealed partial class CityGenerator
     private const float MinDrapedTile = 0.5f;
 
     /// <summary>
-    /// The chunk's ground: flat cells as boxes down to the terrain bottom, neighbors at the same
-    /// height merged into larger boxes (the same surface, far fewer faces); paved verges beside
-    /// streets, draped; nothing for verges wholly hidden under a street.
+    /// The column's ground: the natural surface as a smooth mesh, with every parking lot and
+    /// stairwell pit that reaches into the column cut out of it, and the cells under buildings left
+    /// out. Those are worked out from the lot field and the entrances, which every column agrees
+    /// on, never from a neighbor's output, so the ground meets across chunk borders exactly.
     /// </summary>
-    private void AddTerrain(List<Block> blocks, Rect2 chunk, Dictionary<(int, int), float> pits)
+    private GroundMesh BuildGround(int cx, int cz, List<Entrance> entrances)
     {
-        var (i0, j0) = Terrain.CellAt(chunk.MinX, chunk.MinZ);
-        int n = (int)(Config.ChunkSize / Config.TerrainCellSize);
-        var flatTop = new float?[n * n];
+        var chunk = Config.ChunkRect(cx, cz);
+        var holes = new List<Obb2>();
+        var covers = new List<Obb2>();
 
-        for (int dj = 0; dj < n; dj++)
-        for (int di = 0; di < n; di++)
+        foreach (var lot in LotBlockAt(cx, cz).Lots)
         {
-            int i = i0 + di, j = j0 + dj;
-            var cell = Terrain.Cell(i, j);
-            if (pits.TryGetValue((i, j), out float pitFloor))
-            {
-                flatTop[dj * n + di] = pitFloor; // dug out for a stairwell
-                continue;
-            }
-
-            if (!cell.UnderRoad)
-            {
-                flatTop[dj * n + di] = cell.Top;
-                continue;
-            }
-
-            if (cell.Hidden) continue;
-
-            // Beside a street the ground is a paved verge that slopes with the street (just under
-            // the sidewalk), instead of a flat cell that would step like a staircase along a grade.
-            var rect = Terrain.CellRect(i, j);
-            var square = new Obb2(rect.Center, new Vector2(Config.TerrainCellSize * 0.5f), 0f);
-            AddDraped(blocks, square, Roads.StreetHeight, -TerrainMap.VergeDrop, BlockKind.Sidewalk, cell.Top - Config.TerrainBottom);
+            var (use, site) = UseOf(lot);
+            if (use == LotUse.Parking) holes.Add(site!.Value.Lot);
+            else if (use == LotUse.Building) covers.Add(lot.Footprint.Shrink(BuildingInset));
         }
 
-        // Merge flat cells into rectangles of one height: grow each along X, then along Z.
-        for (int dj = 0; dj < n; dj++)
-        for (int di = 0; di < n; di++)
+        foreach (var e in entrances)
         {
-            if (flatTop[dj * n + di] is not { } top) continue;
-
-            int width = 1;
-            while (di + width < n && flatTop[dj * n + di + width] == top) width++;
-
-            int depth = 1;
-            while (dj + depth < n && RowMatches(dj + depth)) depth++;
-
-            for (int z = dj; z < dj + depth; z++)
-            for (int x = di; x < di + width; x++)
-            {
-                flatTop[z * n + x] = null;
-            }
-
-            var min = Terrain.CellRect(i0 + di, j0 + dj);
-            var max = Terrain.CellRect(i0 + di + width - 1, j0 + dj + depth - 1);
-            var rect = new Rect2(min.MinX, min.MinZ, max.MaxX, max.MaxZ);
-            blocks.Add(new Block(Aabb.FromRect(rect, Config.TerrainBottom, top), BlockKind.Ground));
-
-            bool RowMatches(int row)
-            {
-                for (int x = di; x < di + width; x++)
-                {
-                    if (flatTop[row * n + x] != top) return false;
-                }
-
-                return true;
-            }
+            var pit = PitHole(e);
+            if (pit.Bounds().Overlaps(chunk)) holes.Add(pit);
         }
+
+        return GroundBuilder.Build(chunk, Config.GroundGridSpacing, Terrain.SurfaceAt, holes, covers);
     }
 
     private void AddStreets(List<Block> blocks, List<RoadSegment> owned, Rect2 chunk, List<RoadEdge> streets)
@@ -225,7 +178,7 @@ public sealed partial class CityGenerator
     /// and smaller where the surface curves, until every tile's top (two flat triangles) stays
     /// within <see cref="DrapeTolerance"/> of the surface. Overlapping paving (crossing streets,
     /// junction pads, sidewalks under roads) is then always within a centimeter of the same
-    /// height, so the few centimeters between layers (road over sidewalk over verge) keep each
+    /// height, so the few centimeters between layers (road over sidewalk over ground) keep each
     /// one hidden under the next.
     /// </summary>
     private static void AddDraped(List<Block> blocks, Obb2 footprint, Func<Vector2, float> ground, float lift, BlockKind kind,

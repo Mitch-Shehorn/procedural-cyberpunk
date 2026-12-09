@@ -10,8 +10,9 @@ namespace Deniable.Generation;
 // worked out twice:
 //   - lots per street (LotsAlong): every candidate along both sides of one street;
 //   - lots per block (LotBlockAt): every candidate touching one chunk-sized block, plus which
-//     of the block's terrain cells no candidate touches (open ground for ramps and entrances);
-//   - survival per lot (Survives): the conflict rule's verdict for one candidate.
+//     of the block's site cells no candidate touches (open ground for entrances);
+//   - survival per lot (Survives): the conflict rule's verdict for one candidate, and what the
+//     lot became (UseOf): a building, parking or open ground.
 // Each is a pure function of its key, so caching (and evicting) them never changes the city.
 public sealed partial class CityGenerator
 {
@@ -49,31 +50,75 @@ public sealed partial class CityGenerator
     private readonly BoundedCache<ulong, LotVerdict> _lotVerdicts = new(MaxCachedLotVerdicts);
     private readonly BoundedCache<(int, int), RoadsNearBlock> _roadsByBlock = new(MaxCachedLotBlocks);
 
+    /// <summary>How far a building's walls and a parking lot's deck reach below the lowest ground under them, so no gap ever shows.</summary>
+    private const float FoundationDepth = 0.5f;
+
+    /// <param name="Front">Unit vector from the lot toward its street.</param>
     /// <param name="GarageSlot">Laid out at garage size, for a parking garage (see <see cref="ChooseParking"/>).</param>
-    private readonly record struct LotCandidate(Obb2 Footprint, ulong Id, int Rank, bool GarageSlot = false)
+    private readonly record struct LotCandidate(Obb2 Footprint, ulong Id, int Rank, Vector2 Front, bool GarageSlot = false)
     {
         /// <summary>Whether this lot wins a tie for the same ground against <paramref name="other"/>.</summary>
         public bool Outranks(LotCandidate other) => Rank > other.Rank || (Rank == other.Rank && Id > other.Id);
     }
 
-    /// <summary>Every lot candidate touching one chunk-sized block, and which of its terrain cells are free of them.</summary>
+    /// <summary>Every lot candidate touching one chunk-sized block, and which of its site cells are free of them.</summary>
     private sealed class LotBlock
     {
         public required List<LotCandidate> Lots { get; init; }
 
         public required SpatialIndex Index { get; init; }
 
-        /// <summary>Per terrain cell of the block (row-major): 1 if no lot candidate touches it, -1 if one does, 0 not yet known.</summary>
+        /// <summary>Per site cell of the block (row-major): 1 if no lot candidate touches it, -1 if one does, 0 not yet known.</summary>
         public sbyte[]? Free { get; set; }
     }
 
-    /// <summary>The conflict rule's working for one lot: its higher-ranked overlapping rivals, and its verdict per round.</summary>
+    /// <summary>The conflict rule's working for one lot: its higher-ranked overlapping rivals, its verdict per round, and what it became.</summary>
     private sealed class LotVerdict
     {
         public List<LotCandidate>? Rivals { get; set; }
 
         public bool?[] Survives { get; } = new bool?[ConflictRounds + 1];
+
+        public LotUse? Use { get; set; }
+
+        public ParkingSite? Parking { get; set; }
     }
+
+    /// <summary>What a lot candidate became.</summary>
+    private enum LotUse
+    {
+        /// <summary>A higher-ranked rival took its ground.</summary>
+        Lost,
+        /// <summary>Survived, but left open: a plaza, a gap in the wall.</summary>
+        Open,
+        Building,
+        Parking,
+    }
+
+    /// <summary>
+    /// What a lot becomes: a building, parking, open ground, or nothing (it lost its ground to a
+    /// rival). Decided from the lot alone, so every column that asks agrees (the ground of every
+    /// column a lot reaches into is cut around its parking and left out under its building).
+    /// Cached with the lot's verdict.
+    /// </summary>
+    private (LotUse Use, ParkingSite? Parking) UseOf(LotCandidate lot)
+    {
+        var verdict = VerdictFor(lot);
+        if (verdict.Use is { } known) return (known, verdict.Parking);
+
+        if (!Survives(lot, ConflictRounds)) verdict.Use = LotUse.Lost;
+        else if (ChooseParking(lot) is { } site)
+        {
+            verdict.Use = LotUse.Parking;
+            verdict.Parking = site;
+        }
+        else verdict.Use = new Rng(Hash(lot.Id, Salt.Buildings)).Chance(OpenLotChance) ? LotUse.Open : LotUse.Building;
+
+        return (verdict.Use.Value, verdict.Parking);
+    }
+
+    /// <summary>Share of surviving lots (not parking) left open.</summary>
+    private const float OpenLotChance = 0.06f;
 
     /// <summary>
     /// One building (or parking, see <see cref="ChooseParking"/>) on every lot owned by this column that survives the conflict rule:
@@ -90,30 +135,27 @@ public sealed partial class CityGenerator
 
         foreach (var lot in owned)
         {
-            if (!Survives(lot, ConflictRounds)) continue;
+            var (use, site) = UseOf(lot);
+            if (use == LotUse.Parking) parking.Add(site!.Value);
+            if (use != LotUse.Building) continue;
 
             var footprint = lot.Footprint.Shrink(BuildingInset);
             var (baseLow, baseHigh) = Terrain.RangeUnder(footprint);
-            if (ChooseParking(lot, footprint, baseLow, baseHigh) is { } site)
-            {
-                parking.Add(site);
-                continue;
-            }
-
             var rng = new Rng(Hash(lot.Id, Salt.Buildings));
-            if (rng.Chance(0.06f)) continue; // left open: a plaza, a parking lot, a gap in the wall
+            rng.Chance(OpenLotChance); // the roll that left some lots open (see UseOf)
 
             var profile = Districts.GetProfile(lot.Footprint.Center.X, lot.Footprint.Center.Y);
             float height = rng.Chance(profile.TowerChance)
                 ? rng.Range(profile.MaxHeight, profile.TowerMaxHeight)
                 : rng.Range(profile.MinHeight, profile.MaxHeight);
 
-            // Stand on the highest ground under the footprint; the foundation drops to the lowest,
-            // so buildings on a slope show their foundations on the downhill side.
+            // Stand on the highest ground under the footprint; the foundation drops below the lowest,
+            // so buildings on a slope show their foundations on the downhill side, and the ground
+            // (left out under the building) never shows a gap beneath its walls.
             float headroom = MathF.Floor((Config.BandTop(Config.MaxBand) - baseHigh) / Config.FloorHeight) * Config.FloorHeight;
             height = MathF.Max(MathF.Min(Snap(height, Config.FloorHeight), headroom), Config.FloorHeight);
 
-            buildings.Add(new BuildingMass(footprint, height, lot.Id, baseLow, baseHigh));
+            buildings.Add(new BuildingMass(footprint, height, lot.Id, baseLow - FoundationDepth, baseHigh));
         }
 
         return buildings;
@@ -210,7 +252,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>
-    /// Whether no lot candidate touches terrain cell (i, j). Candidates, not surviving
+    /// Whether no lot candidate touches site cell (i, j). Candidates, not surviving
     /// buildings, decide this, so the answer is the same in every column that asks.
     /// Worked out per cell on first use and kept with the block.
     /// </summary>
@@ -305,12 +347,12 @@ public sealed partial class CityGenerator
 
             if (FitLot(point, normal, yaw, width, frontStart, frontDepth) is { } front)
             {
-                candidates.Add(new LotCandidate(front, Hash(edge.Id, side, index), frontRank, garage));
+                candidates.Add(new LotCandidate(front, Hash(edge.Id, side, index), frontRank, -normal, garage));
 
                 float backStart = frontStart + front.HalfExtents.Y * 2f + backGap;
                 if (FitLot(point, normal, yaw, width, backStart, backDepth) is { } back)
                 {
-                    candidates.Add(new LotCandidate(back, Hash(edge.Id, side, index + 1_000_000), BackLotRank));
+                    candidates.Add(new LotCandidate(back, Hash(edge.Id, side, index + 1_000_000), BackLotRank, -normal));
                 }
             }
 

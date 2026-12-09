@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Deniable.Generation;
 
 /// <summary>
@@ -21,10 +23,12 @@ public enum ParkingKind
 /// <summary>
 /// A parking lot or garage on one lot. Its frame's X axis runs along its long side. Deck k's
 /// top is at <see cref="DeckTop"/>(k): the ground deck is 0, the roof deck is <see cref="Levels"/>.
-/// It stands on <see cref="Base"/> (the highest ground under it) on a foundation reaching down to
-/// <see cref="Foundation"/> (the lowest).
+/// The ground deck is level with the sidewalk along <see cref="Lot"/>'s front (the side facing
+/// <see cref="Front"/>); behind that it is dug into the hill or stands on a foundation reaching down
+/// to <see cref="Foundation"/>. The whole lot is cut out of the ground and ringed by a retaining wall.
 /// </summary>
-public readonly record struct ParkingSite(Obb2 Footprint, ulong Id, ParkingKind Kind, float Base, int Levels, float Foundation)
+public readonly record struct ParkingSite(Obb2 Footprint, ulong Id, ParkingKind Kind, float Base, int Levels, float Foundation,
+    Obb2 Lot = default, Vector2 Front = default)
 {
     /// <summary>Height from one garage deck to the next.</summary>
     public const float LevelHeight = 3.2f;
@@ -53,12 +57,18 @@ public sealed class ColumnPlan
     public required IReadOnlyList<ParkingSite> Parking { get; init; }
     public required IReadOnlyList<Entrance> Entrances { get; init; }
     public required IReadOnlyList<Block> Blocks { get; init; }
+
+    /// <summary>The open ground of the whole column (see <see cref="GroundBuilder"/>).</summary>
+    public required GroundMesh Ground { get; init; }
 }
 
-/// <summary>The blocks of one chunk band, ready to turn into meshes.</summary>
+/// <summary>The blocks and ground of one chunk band, ready to turn into meshes.</summary>
 public sealed class ChunkData
 {
     public required ChunkCoord Coord { get; init; }
     public required DistrictType District { get; init; }
     public required IReadOnlyList<Block> Blocks { get; init; }
+
+    /// <summary>The ground triangles this band holds: each belongs to the band holding its lowest point (never below band 0).</summary>
+    public GroundMesh Ground { get; init; } = GroundMesh.Empty;
 }

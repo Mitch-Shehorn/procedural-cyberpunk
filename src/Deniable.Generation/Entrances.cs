@@ -5,7 +5,7 @@ namespace Deniable.Generation;
 
 public enum EntranceKind
 {
-    /// <summary>A sealed door in a tall retaining wall beside a street: a tunnel mouth into the hill.</summary>
+    /// <summary>A sealed door in a tall terrace wall beside a street. Not built since the ground became smooth (no terrace walls).</summary>
     HillsidePortal,
 
     /// <summary>A stair pit dug into open ground beside a sidewalk, ending at a sealed door.</summary>
@@ -13,9 +13,10 @@ public enum EntranceKind
 }
 
 /// <summary>
-/// An undercity entrance, laid out on the terrain grid. <see cref="Cell"/> is the wall cell
-/// (portals) or the top stair cell (stairwells); <see cref="Into"/> is the unit grid step
-/// leading in: from the street into the wall, or down the stairs.
+/// An undercity entrance, laid out on the site cells (see <see cref="TerrainMap"/>).
+/// <see cref="Cell"/> is the top stair cell; <see cref="Into"/> is the unit grid step leading
+/// down the stairs, away from the street. The stairs start at <see cref="GroundY"/>, level with
+/// the ground at the pit's street end, and reach the door at <see cref="FloorY"/>.
 /// </summary>
 public readonly record struct Entrance(
     EntranceKind Kind,
@@ -40,7 +41,7 @@ public readonly record struct Entrance(
         for (int k = 0; k < PitLength; k++) yield return Step(k);
     }
 
-    /// <summary>Cells nothing else may use: the pit (or wall cell) and everything around it.</summary>
+    /// <summary>Cells nothing else may use: the pit and everything around it.</summary>
     public IEnumerable<(int I, int J)> ReservedCells()
     {
         int length = Kind == EntranceKind.Stairwell ? PitLength + 1 : 1;
@@ -58,11 +59,17 @@ public sealed partial class CityGenerator
 {
     private const int MaxCachedEntranceRegions = 4_000;
 
-    /// <summary>A portal needs at least this much wall above the verge in front of it (door plus frame).</summary>
-    private const float MinPortalWall = 3.6f;
-
-    /// <summary>How deep a stairwell is dug: one terrace step.</summary>
+    /// <summary>How deep a stairwell is dug: one building floor.</summary>
     private const float StairwellDepth = 4f;
+
+    /// <summary>The concrete wall ringing a stairwell pit, outside the pit's own cells.</summary>
+    private const float PitWallThickness = 0.3f;
+
+    /// <summary>How much the ground may rise or fall along the pit's street end (the top of the stairs is level)...</summary>
+    private const float MaxPitFrontStep = 0.15f;
+
+    /// <summary>...and over the whole pit and its wall.</summary>
+    private const float MaxPitRelief = 1.5f;
 
     /// <summary>How far out from the sidewalk the search walks.</summary>
     private const float MaxWalk = 20f;
@@ -149,10 +156,10 @@ public sealed partial class CityGenerator
         return best;
 
         // Open ground: no lot candidate touches the cell, so no building can ever stand on the entrance.
-        bool IsOpen((int I, int J) cell) => IsLotFree(cell.I, cell.J);
+        bool IsOpen((int I, int J) cell) => IsLotFree(cell.I, cell.J) && !Terrain.IsPaved(cell.I, cell.J);
 
-        // Walk out from the sidewalk's edge, cell by cell. The first tall wall reachable on the
-        // level makes a portal; failing that, the first open cell past the verge may make a stairwell.
+        // Walk out from the sidewalk, cell by cell: the first cell clear of street paving, entered
+        // straight from a paved one, may start a stairwell dug away from the street.
         Entrance? Candidate(RoadEdge edge, RoadSegment segment, int side)
         {
             var direction = Vector2.Normalize(segment.B - segment.A);
@@ -161,132 +168,115 @@ public sealed partial class CityGenerator
             float arterialBonus = edge.Class == RoadClass.Arterial ? 4f : 0f;
 
             walk.Clear();
-            for (float t = 0.5f; t <= MaxWalk; t += 1f)
+            for (float t = -0.5f; t <= MaxWalk; t += 1f)
             {
                 var p = start + normal * t;
                 var cell = Terrain.CellAt(p.X, p.Y);
                 if (walk.Count == 0 || walk[^1] != cell) walk.Add(cell);
             }
 
-            float? level = null;          // walking surface so far (verge or flat open ground)
-            Entrance? stairwell = null;   // first open cell past the verge, if it suits a stairwell
             for (int k = 0; k + 1 < walk.Count; k++)
             {
                 var (a, b) = (walk[k], walk[k + 1]);
                 var into = (I: b.I - a.I, J: b.J - a.J);
-                if (Math.Abs(into.I) + Math.Abs(into.J) != 1) break; // only straight across a cell edge
+                if (Math.Abs(into.I) + Math.Abs(into.J) != 1) return null; // only straight across a cell edge
+                if (!Terrain.IsPaved(a.I, a.J)) return null;
+                if (Terrain.IsPaved(b.I, b.J)) continue;
 
-                var cellA = Terrain.Cell(a.I, a.J);
-                var cellB = Terrain.Cell(b.I, b.J);
-                float floor = cellA.UnderRoad ? Roads.StreetHeight(FaceCenter(a, b)) - TerrainMap.VergeDrop : cellA.Top;
-                if (!cellA.UnderRoad && (!IsOpen(a) || (level is { } l && MathF.Abs(floor - l) > 0.6f))) break;
-                level ??= floor;
+                var probe = new Entrance(EntranceKind.Stairwell, b, into, 0f, 0f, 0f);
+                if (StairwellGround(probe) is not { } ground) return null;
 
-                if (cellB.UnderRoad) continue;
-
-                var probe = new Entrance(EntranceKind.HillsidePortal, b, into, floor, cellB.Top, 0f);
-                if (PortalScore(probe, floor) is { } wall) return probe with { Score = wall + arterialBonus + 2f };
-
-                // A stairwell starts at the first open cell past the verge, dug in level with it.
-                if (cellA.UnderRoad && stairwell is null && StairwellScore(probe, floor) is { } stairs)
+                return probe with
                 {
-                    stairwell = probe with
-                    {
-                        Kind = EntranceKind.Stairwell,
-                        FloorY = cellB.Top - StairwellDepth,
-                        Score = stairs + arterialBonus,
-                    };
-                }
-
-                if (MathF.Abs(cellB.Top - floor) > 0.6f) break; // a step we cannot walk past
+                    GroundY = ground,
+                    FloorY = ground - StairwellDepth,
+                    Score = 6f + (ground < 4f ? 3f : 0f) + arterialBonus,
+                };
             }
 
-            return stairwell;
+            return null;
         }
 
-        // A wall face tall enough for the doorway (the frame fits inside one cell's face), with open
-        // ground above it so no building hides it. Taller walls and walls with tall flanks score higher.
-        float? PortalScore(Entrance e, float floor)
+        // Open ground for the pit, with open ground beyond its far end and along both sides (where
+        // its wall goes), about level along its street end and not too steep over all. Returns the
+        // height the stairs start at: the highest ground along the street end.
+        float? StairwellGround(Entrance e)
         {
-            float wall = e.GroundY - floor;
-            if (wall < MinPortalWall || !IsOpen(e.Cell)) return null;
-
-            float flanks = 0f;
-            var across = e.Across;
-            foreach (int a in LeftThenRight)
+            for (int k = 0; k <= Entrance.PitLength; k++)
             {
-                var flankCell = Terrain.Cell(e.Cell.I + across.I * a, e.Cell.J + across.J * a);
-                if (!flankCell.UnderRoad && flankCell.Top >= floor + MinPortalWall - 0.5f) flanks += 1.5f;
+                if (!IsOpen(e.Step(k))) return null;
             }
-
-            return MathF.Min(wall, 16f) + flanks;
-        }
-
-        // Flat, open ground level with the verge, room for the pit, and solid ground around it.
-        float? StairwellScore(Entrance e, float vergeY)
-        {
-            float level = e.GroundY;
-            if (MathF.Abs(level - vergeY) > 0.6f) return null;
-
-            for (int k = 0; k < Entrance.PitLength; k++)
-            {
-                var cell = Terrain.Cell(e.Step(k).I, e.Step(k).J);
-                if (cell.UnderRoad || MathF.Abs(cell.Top - level) > 0.01f || !IsOpen(e.Step(k))) return null;
-            }
-
-            var back = Terrain.Cell(e.Step(Entrance.PitLength).I, e.Step(Entrance.PitLength).J);
-            if (back.UnderRoad || back.Top < level - 0.01f) return null;
 
             var across = e.Across;
             for (int k = 0; k < Entrance.PitLength; k++)
             foreach (int a in LeftThenRight)
             {
                 var (i, j) = e.Step(k);
-                var wall = Terrain.Cell(i + across.I * a, j + across.J * a);
-                if (wall.UnderRoad || wall.Top < level - 0.01f) return null;
+                if (!IsOpen((i + across.I * a, j + across.J * a))) return null;
             }
 
-            return 6f + (level < Config.TerraceStep ? 3f : 0f);
+            var (frontA, frontB) = PitFront(e);
+            float frontLow = float.MaxValue, frontHigh = float.MinValue;
+            for (int k = 0; k <= 4; k++)
+            {
+                float h = Terrain.SurfaceAt(Vector2.Lerp(frontA, frontB, k / 4f));
+                frontLow = MathF.Min(frontLow, h);
+                frontHigh = MathF.Max(frontHigh, h);
+            }
+
+            if (frontHigh - frontLow > MaxPitFrontStep) return null;
+
+            var (low, high) = Terrain.RangeUnder(PitHole(e));
+            return high - low > MaxPitRelief ? null : frontHigh;
         }
+    }
+
+    /// <summary>The pit's own cells (the stairs and the landing) as one rectangle.</summary>
+    private Rect2 PitRect(Entrance e)
+    {
+        var first = Terrain.CellRect(e.Cell.I, e.Cell.J);
+        var last = Terrain.CellRect(e.Step(Entrance.PitLength - 1).I, e.Step(Entrance.PitLength - 1).J);
+        return new Rect2(MathF.Min(first.MinX, last.MinX), MathF.Min(first.MinZ, last.MinZ),
+            MathF.Max(first.MaxX, last.MaxX), MathF.Max(first.MaxZ, last.MaxZ));
+    }
+
+    /// <summary>What is cut out of the ground for a stairwell: the pit and the wall ringing it.</summary>
+    private Obb2 PitHole(Entrance e)
+    {
+        var rect = PitRect(e).Expand(PitWallThickness);
+        return new Obb2(rect.Center, new Vector2((rect.MaxX - rect.MinX) * 0.5f, (rect.MaxZ - rect.MinZ) * 0.5f), 0f);
+    }
+
+    /// <summary>The pit's street end: the edge of its top stair cell facing back the way the walk came.</summary>
+    private (Vector2 A, Vector2 B) PitFront(Entrance e)
+    {
+        var face = FaceCenter(e.Step(-1), e.Cell);
+        var across = new Vector2(e.Across.I, e.Across.J) * (Config.TerrainCellSize * 0.5f);
+        return (face - across, face + across);
     }
 
     // ---- geometry --------------------------------------------------------
 
-    /// <summary>Doors, frames, stairs, railings and signs for the entrances this chunk owns.</summary>
+    /// <summary>Pits, walls, doors, frames, stairs and signs for the entrances this chunk owns.</summary>
     private void AddEntrances(List<Block> blocks, Rect2 chunk, IEnumerable<Entrance> entrances)
     {
         foreach (var e in entrances)
         {
-            if (!chunk.Contains(Terrain.CellRect(e.Cell.I, e.Cell.J).Center)) continue;
-
-            if (e.Kind == EntranceKind.HillsidePortal) AddPortal(blocks, e);
-            else AddStairwell(blocks, e);
-        }
-    }
-
-    private void AddPortal(List<Block> blocks, Entrance e)
-    {
-        // The door sits in the wall face between the verge and the wall cell, facing the street.
-        var face = FaceCenter(e.Step(-1), e.Cell);
-        float floor = e.FloorY;
-        float wallTop = e.GroundY;
-        AddDoorway(blocks, face, e, floor, floorDepth: 1.5f, maxTop: wallTop);
-
-        // A glowing sign above the doorway if the wall has room, otherwise standing on top of the wall.
-        if (wallTop - floor >= 5.6f)
-        {
-            blocks.Add(Block.FromFootprint(FacePanel(face, e, 2.4f, 0.15f, 0.12f), floor + 4.5f, floor + 5.2f, BlockKind.EntranceSign));
-        }
-        else
-        {
-            blocks.Add(Block.FromFootprint(FacePanel(face, e, 1.8f, 0.1f, -0.3f), wallTop + 0.3f, wallTop + 1.0f, BlockKind.EntranceSign));
+            if (e.Kind == EntranceKind.Stairwell && chunk.Contains(Terrain.CellRect(e.Cell.I, e.Cell.J).Center)) AddStairwell(blocks, e);
         }
     }
 
     private void AddStairwell(List<Block> blocks, Entrance e)
     {
         float ground = e.GroundY, floor = e.FloorY;
-        var across = e.Across;
+
+        // The pit is cut out of the ground (see BuildGround): a floor, and a concrete wall ringing
+        // it with a parapet on three sides, open at the street end where the stairs come down.
+        var pit = PitRect(e);
+        blocks.Add(new Block(Aabb.FromRect(pit, floor - FoundationDepth, floor), BlockKind.Ground));
+        var (frontA, frontB) = PitFront(e);
+        var toStreet = Vector2.Normalize((frontA + frontB) * 0.5f - pit.Center);
+        AddRetainingWall(blocks, PitHole(e), PitWallThickness, ground, floor, toStreet);
 
         // Stairs over the first two pit cells, climbing back toward the street.
         var top = Terrain.CellRect(e.Cell.I, e.Cell.J);
@@ -302,27 +292,12 @@ public sealed partial class CityGenerator
         };
         AddStairs(blocks, run, floor, ground, climb, BlockKind.EntranceStairs, walls: false);
 
-        // The sealed door at the far end of the landing, facing back up the stairs.
+        // The sealed door at the far end of the landing, facing back up the stairs, with a sign on the wall above.
         var landing = e.Step(Entrance.PitLength - 1);
         var face = FaceCenter(landing, e.Step(Entrance.PitLength));
         AddDoorway(blocks, face, e, floor, floorDepth: 0f, maxTop: ground);
-
-        // Railings along both sides of the pit and across its far end, with a sign on the far one.
-        float cell = Config.TerrainCellSize;
-        var pitStart = Terrain.CellRect(e.Cell.I, e.Cell.J).Center - new Vector2(e.Into.I, e.Into.J) * (cell * 0.5f);
-        var along = new Vector2(e.Into.I, e.Into.J);
-        var side = new Vector2(across.I, across.J);
-        float length = cell * Entrance.PitLength;
-        foreach (int a in LeftThenRight)
-        {
-            var center = pitStart + along * (length * 0.5f) + side * (a * (cell * 0.5f + 0.06f));
-            var rail = new Obb2(center, new Vector2(length * 0.5f, 0.06f), MathF.Atan2(along.Y, along.X));
-            blocks.Add(Block.FromFootprint(rail, ground, ground + 1.05f, BlockKind.Railing));
-        }
-
-        var backRail = FacePanel(face, e, cell * 0.5f, 0.06f, -0.06f);
-        blocks.Add(Block.FromFootprint(backRail, ground, ground + 1.05f, BlockKind.Railing));
-        blocks.Add(Block.FromFootprint(FacePanel(face, e, 2.4f, 0.15f, -0.3f), ground + 1.1f, ground + 1.8f, BlockKind.EntranceSign));
+        float wallTop = Terrain.SurfaceAt(face) + WallLip + WallParapet;
+        blocks.Add(Block.FromFootprint(FacePanel(face, e, 2.4f, 0.12f, -PitWallThickness * 0.5f), wallTop - 0.05f, wallTop + 0.65f, BlockKind.EntranceSign));
     }
 
     /// <summary>A sealed door in a frame, standing in a wall face and facing back the way <see cref="Entrance.Into"/> comes from.</summary>
