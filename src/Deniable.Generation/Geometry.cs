@@ -40,7 +40,6 @@ public readonly record struct Rect2(float MinX, float MinZ, float MaxX, float Ma
 
     public Vector2 Center => new((MinX + MaxX) * 0.5f, (MinZ + MaxZ) * 0.5f);
 
-    public Rect2 Offset(float x, float z) => new(MinX + x, MinZ + z, MaxX + x, MaxZ + z);
 
     public Rect2 Shrink(float amount) => new(MinX + amount, MinZ + amount, MaxX - amount, MaxZ - amount);
 
@@ -68,8 +67,6 @@ public readonly record struct Obb2(Vector2 Center, Vector2 HalfExtents, float Ya
     public Vector2 AxisZ => new(-MathF.Sin(Yaw), MathF.Cos(Yaw));
 
     public float BoundingRadius => HalfExtents.Length();
-
-    public float Area => 4f * HalfExtents.X * HalfExtents.Y;
 
     /// <summary>A rectangle running along a segment, extended past both ends by <paramref name="endExtension"/>.</summary>
     public static Obb2 AlongSegment(Vector2 a, Vector2 b, float halfWidth, float endExtension)

@@ -111,13 +111,24 @@ public sealed class TerrainMap
     {
         int perChunk = CellsPerChunk;
         int bi = FloorDiv(i, perChunk), bj = FloorDiv(j, perChunk);
-        if (!_blocks.TryGetValue((bi, bj), out var block))
+
+        // Most lookups land in the same block as the one before; skip the cache for those.
+        if (_lastBlock is null || _lastBlockKey != (bi, bj))
         {
-            block = _blocks.Set((bi, bj), ComputeBlock(bi, bj));
+            if (!_blocks.TryGetValue((bi, bj), out var block))
+            {
+                block = _blocks.Set((bi, bj), ComputeBlock(bi, bj));
+            }
+
+            _lastBlock = block;
+            _lastBlockKey = (bi, bj);
         }
 
-        return block[(j - bj * perChunk) * perChunk + (i - bi * perChunk)];
+        return _lastBlock[(j - bj * perChunk) * perChunk + (i - bi * perChunk)];
     }
+
+    private TerrainCell[]? _lastBlock;
+    private (int, int) _lastBlockKey;
 
     private int CellsPerChunk => (int)(_config.ChunkSize / CellSize);
 

@@ -280,7 +280,7 @@ public static class ChunkMeshBuilder
         BlockKind.HighwayPillar => new Color(0.30f, 0.30f, 0.30f),
         BlockKind.Earth => new Color(0.18f, 0.15f, 0.13f),
         BlockKind.TunnelFloor => new Color(0.22f, 0.22f, 0.25f),
-        BlockKind.Ramp => new Color(0.90f, 0.60f, 0.15f),
+        BlockKind.Ramp => new Color(0.46f, 0.46f, 0.49f), // never drawn (see IsSolidOnly); kept for debugging
         BlockKind.EntranceDoor => new Color(0.08f, 0.10f, 0.14f),
         BlockKind.EntranceFrame => new Color(0.42f, 0.42f, 0.46f),
         BlockKind.EntranceSign => new Color(0.95f, 0.15f, 0.55f),

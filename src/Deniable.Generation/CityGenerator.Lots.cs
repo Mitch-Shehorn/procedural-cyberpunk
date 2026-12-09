@@ -179,6 +179,20 @@ public sealed partial class CityGenerator
     /// <summary>Every lot candidate whose bounds touch the chunk-sized block (bx, bz). Cached.</summary>
     private LotBlock LotBlockAt(int bx, int bz)
     {
+        // Most lookups land in the same block as the one before; skip the cache for those.
+        if (_lastLotBlock is not null && _lastLotBlockKey == (bx, bz)) return _lastLotBlock;
+
+        var block = LookUpLotBlock(bx, bz);
+        _lastLotBlock = block;
+        _lastLotBlockKey = (bx, bz);
+        return block;
+    }
+
+    private LotBlock? _lastLotBlock;
+    private (int, int) _lastLotBlockKey;
+
+    private LotBlock LookUpLotBlock(int bx, int bz)
+    {
         if (_lotsByBlock.TryGetValue((bx, bz), out var cached)) return cached;
 
         var rect = Config.ChunkRect(bx, bz);

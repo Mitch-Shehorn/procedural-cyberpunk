@@ -64,6 +64,9 @@ public sealed partial class CityGenerator
     /// <summary>How deep a stairwell is dug: one terrace step.</summary>
     private const float StairwellDepth = 4f;
 
+    /// <summary>How far out from the sidewalk the search walks.</summary>
+    private const float MaxWalk = 20f;
+
     private static readonly int[] BothSides = { 1, -1 };
     private static readonly int[] LeftThenRight = { -1, 1 };
 
@@ -113,10 +116,17 @@ public sealed partial class CityGenerator
 
         Entrance? best = null;
         ulong bestTie = 0;
+        var walk = new List<(int I, int J)>(24);
+
+        // A walk reaches about 20 m from the sidewalk, so a piece of street further than that from
+        // the region cannot place an entrance in it.
+        var reach = region.Expand(MaxWalk + 2f * Config.TerrainCellSize);
         foreach (var edge in streets)
         {
             foreach (var segment in edge.Segments)
             {
+                if (!reach.Overlaps(segment.Bounds.Expand(Config.StreetSetback))) continue;
+
                 foreach (int side in BothSides)
                 {
                     if (Candidate(edge, segment, side) is not { } candidate) continue;
@@ -150,8 +160,8 @@ public sealed partial class CityGenerator
             var start = segment.Midpoint + normal * (segment.Width * 0.5f + Config.StreetSetback);
             float arterialBonus = edge.Class == RoadClass.Arterial ? 4f : 0f;
 
-            var walk = new List<(int I, int J)>();
-            for (float t = 0.5f; t <= 20f; t += 1f)
+            walk.Clear();
+            for (float t = 0.5f; t <= MaxWalk; t += 1f)
             {
                 var p = start + normal * t;
                 var cell = Terrain.CellAt(p.X, p.Y);

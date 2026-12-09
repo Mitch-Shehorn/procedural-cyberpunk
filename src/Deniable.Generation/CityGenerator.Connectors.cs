@@ -281,5 +281,4 @@ public sealed partial class CityGenerator
                && MathF.Abs(behind.Top - level) < 0.01f;
     }
 
-    private static int FloorMod(int a, int b) => ((a % b) + b) % b;
 }

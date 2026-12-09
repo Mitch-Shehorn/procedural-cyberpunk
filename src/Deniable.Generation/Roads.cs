@@ -19,9 +19,6 @@ public readonly record struct RoadSegment(
     public float Length => Vector2.Distance(A, B);
 
     public Rect2 Bounds => Rect2.Around(A, B, Width * 0.5f);
-
-    /// <summary>The paved surface, extended past both ends so consecutive pieces and junctions join.</summary>
-    public Obb2 Surface(float endExtension) => Obb2.AlongSegment(A, B, Width * 0.5f, endExtension);
 }
 
 /// <summary>A whole road between two intersections, sampled into a polyline.</summary>
