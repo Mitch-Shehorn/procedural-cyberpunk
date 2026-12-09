@@ -46,7 +46,8 @@ See README.md for setup and docs/design.md for the design direction.
 - Units are meters. Y is up. Ground never drops below y = 0 (the lowlands); hills rise
   to 64 m. The undercity will live at fixed depths below 0.
 - Chunk = 64 m square (X, Z); band = 32 m tall (Y). `ChunkCoord.Y` is the band index.
-- Terrain: `Heightfield` is the natural ground (pure noise); `TerrainMap` is the built
+- Terrain: `Heightfield` is the natural ground (pure noise, eased into 0..64 m by
+  `SoftClamp` so it has no creases: paving cannot follow a crease); `TerrainMap` is the built
   ground of 4 m cells, each flat at a 4 m terrace level, computed a chunk-sized block at a
   time. Street height is a function of position alone (`RoadNetwork.StreetHeight`, the
   smooth unterraced ground), so crossing and meeting streets always agree. Cells under a
@@ -59,10 +60,13 @@ See README.md for setup and docs/design.md for the design direction.
   the underside `Thickness` below). `Block.TopAt` / `BottomAt` give every corner's heights; the
   mesh builder uses them, splitting tops into triangles (0, 1, 2) and (0, 2, 3). Sloped
   shapes are never cut at band boundaries; they belong to the band holding their base.
-- Every paved surface (roads, sidewalks, junction pads, highway decks and their junction
-  pads) is draped over its height surface in tiles of at most 8 m, so overlapping pavement
-  meets flush wherever roads cross or meet. Sidewalks sit 3 cm below roads, so a sidewalk
-  crossing another street stays hidden under its pavement.
+- Every paved surface (roads, sidewalks, verges, junction pads, highway decks and their
+  junction pads) is draped over its height surface in tiles of at most 8 m, split further
+  where the surface curves until each tile is within 4 mm of it (`AddDraped`). Overlapping
+  paving therefore agrees within about a centimeter, and the layers stay apart: roads 2 cm
+  above the surface, sidewalks 3 cm below, verges 6 cm below. `PavingTests` checks this.
+- Road pieces end exactly at their joints (no end extension); the outside of each bend is
+  filled by a bevel piece (`Obb2.Joint`), so nothing overlaps or pokes out along a curve.
 - Intersections get one 16-sided pad each (eight strips, see `AddRoundPad`), deduplicated
   per junction point; streets meeting there computed that point identically.
 - Generation runs in stages, connections first: infrastructure, massing, connectors,

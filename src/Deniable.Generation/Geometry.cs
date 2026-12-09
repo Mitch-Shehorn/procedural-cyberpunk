@@ -79,6 +79,31 @@ public readonly record struct Obb2(Vector2 Center, Vector2 HalfExtents, float Ya
         return new Obb2((a + b) * 0.5f, new Vector2(length * 0.5f + endExtension, halfWidth), MathF.Atan2(d.Y, d.X));
     }
 
+    /// <summary>
+    /// Fills the outside of a bend where a strip of <paramref name="halfWidth"/> along a→p turns
+    /// onto p→b. With both pieces ending exactly at p (no extension), the inside of the bend
+    /// already meets cleanly and the outside leaves a wedge between the two pieces' end corners;
+    /// this rectangle, turned halfway between the two directions, fills exactly that wedge and
+    /// bevels the corner with a straight edge from one end corner to the other. Nothing pokes
+    /// past either strip's edges. Null when the strip runs straight on.
+    /// </summary>
+    public static Obb2? Joint(Vector2 a, Vector2 p, Vector2 b, float halfWidth)
+    {
+        var d1 = Vector2.Normalize(p - a);
+        var d2 = Vector2.Normalize(b - p);
+        float cos = Math.Clamp(Vector2.Dot(d1, d2), -1f, 1f);
+        float halfTurn = MathF.Acos(cos) * 0.5f;
+        float halfLength = halfWidth * MathF.Sin(halfTurn);
+        if (halfLength < 1e-3f) return null;
+
+        var along = Vector2.Normalize(d1 + d2);
+        var left = new Vector2(-along.Y, along.X);
+        float turn = d1.X * d2.Y - d1.Y * d2.X;          // > 0: turning toward left
+        var outside = turn > 0f ? -left : left;
+        float depth = halfWidth * MathF.Cos(halfTurn);   // out to the chord between the two end corners
+        return new Obb2(p + outside * (depth * 0.5f), new Vector2(halfLength, depth * 0.5f), MathF.Atan2(along.Y, along.X));
+    }
+
     public Vector2 ToWorld(Vector2 local) => Center + AxisX * local.X + AxisZ * local.Y;
 
     public Vector2 ToLocal(Vector2 world)

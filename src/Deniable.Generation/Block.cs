@@ -58,7 +58,13 @@ public readonly record struct Block(
     public static Block Draped(Obb2 footprint, Func<Vector2, float> heightAt, float lift, float thickness, BlockKind kind)
     {
         var c = footprint.Corners();
-        var tops = new Vector4(heightAt(c[0]) + lift, heightAt(c[1]) + lift, heightAt(c[2]) + lift, heightAt(c[3]) + lift);
+        return Draped(footprint, new Vector4(heightAt(c[0]) + lift, heightAt(c[1]) + lift, heightAt(c[2]) + lift, heightAt(c[3]) + lift),
+            thickness, kind);
+    }
+
+    /// <summary>A draped slab whose top corners (in <see cref="Obb2.Corners"/> order) sit at <paramref name="tops"/>.</summary>
+    public static Block Draped(Obb2 footprint, Vector4 tops, float thickness, BlockKind kind)
+    {
         float low = MathF.Min(MathF.Min(tops.X, tops.Y), MathF.Min(tops.Z, tops.W));
         float high = MathF.Max(MathF.Max(tops.X, tops.Y), MathF.Max(tops.Z, tops.W));
         return FromFootprint(footprint, low - thickness, high, kind) with
