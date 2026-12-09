@@ -198,4 +198,30 @@ public static class GeometryMath
 
     /// <summary>Unit vector 90° counterclockwise from <paramref name="v"/> (looking down with X right, Z up).</summary>
     public static Vector2 Perpendicular(Vector2 v) => new(-v.Y, v.X);
+
+    /// <summary>The closest point to <paramref name="p"/> on segment a–b.</summary>
+    public static Vector2 ClosestOnSegment(Vector2 p, Vector2 a, Vector2 b)
+    {
+        var ab = b - a;
+        float lengthSquared = ab.LengthSquared();
+        if (lengthSquared < 1e-12f) return a;
+        return a + ab * Math.Clamp(Vector2.Dot(p - a, ab) / lengthSquared, 0f, 1f);
+    }
+
+    /// <summary>
+    /// Where segment p–q crosses segment a–b, as the fraction of the way from p to q (0..1),
+    /// or null if they do not cross. Touching only at an end counts.
+    /// </summary>
+    public static float? SegmentCrossing(Vector2 p, Vector2 q, Vector2 a, Vector2 b)
+    {
+        var r = q - p;
+        var s = b - a;
+        float denominator = r.X * s.Y - r.Y * s.X;
+        if (MathF.Abs(denominator) < 1e-9f) return null; // parallel
+
+        var ap = a - p;
+        float t = (ap.X * s.Y - ap.Y * s.X) / denominator;
+        float u = (ap.X * r.Y - ap.Y * r.X) / denominator;
+        return t >= 0f && t <= 1f && u >= 0f && u <= 1f ? t : null;
+    }
 }
