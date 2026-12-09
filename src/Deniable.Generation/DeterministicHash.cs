@@ -42,5 +42,11 @@ public static class DeterministicHash
         public const long Buildings = 5;
         public const long Connectors = 6;
         public const long TunnelAccess = 7;
+        public const long RoadNode = 8;
+        public const long RoadEdge = 9;
+        public const long RoadDiagonal = 10;
+        public const long StreetWarp = 11;
+        public const long LotCandidates = 12;
+        public const long LotPriority = 13;
     }
 }

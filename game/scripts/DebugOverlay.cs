@@ -30,7 +30,7 @@ public partial class DebugOverlay : Label
 
         Text =
             $"FPS {Engine.GetFramesPerSecond()}\n" +
-            $"Seed {Streamer.WorldSeed}\n" +
+            $"Seed {Streamer.Generator.WorldSeed}\n" +
             $"Position {p.X:F1}, {p.Y:F1}, {p.Z:F1}\n" +
             $"Chunk {chunk}  band {chunk.Y}\n" +
             $"District {district}\n" +
