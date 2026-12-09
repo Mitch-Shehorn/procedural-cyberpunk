@@ -25,6 +25,7 @@ Image names say what they show:
 | 08 | 2026-12-07 | [Performance refactor](2026-12-07-08-performance-refactor/) | #9 |
 | 09 | 2026-12-08 | [Flush paving](2026-12-08-09-flush-paving/) | #10 |
 | 10 | 2026-12-08 | [Street ends](2026-12-08-10-street-ends/) | #11 |
+| 11 | 2026-12-08 | [Parking](2026-12-08-11-parking/) | #12 |
 
 To add an entry, make the next numbered folder, drop the images in with the naming above,
 add a short README, and add a row to this table.
