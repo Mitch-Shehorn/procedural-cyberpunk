@@ -80,9 +80,11 @@ See README.md for setup and docs/design.md for the design direction.
   a T junction. Remaining dead ends are deliberate cul-de-sacs.
 - Parking (`CityGenerator.Parking.cs`): a surviving lot may become a surface lot or a
   walkable garage instead of a building (own salt, decided per lot; district profiles set
-  the chances, garages mostly on arterial frontage). Garages are decks 3.2 m apart joined by
-  switchback ramps (`GarageRamp`), each deck holed and railed over the ramp arriving from
-  below; `ParkingTests` checks every garage can be climbed. Parking stands on lots spanning
+  the chances, garages mostly on arterial frontage). Garages stand only on garage-sized
+  frontage slots (30 to 38 m wide, laid out in `AddLots` on their own random stream). They
+  are decks 3.2 m apart joined by switchback ramps (`GarageRamp`), with a 7 m turning bay at
+  each end and the two ramp lanes a car's turning circle (6 m radius) apart, each deck holed
+  and railed over the ramp arriving from below; `ParkingTests` checks every garage can be climbed. Parking stands on lots spanning
   at most one terrace and clears the street paving under its front edge by at most 10 cm.
 - Intersections get one 16-sided pad each (eight strips, see `AddRoundPad`), deduplicated
   per junction point; streets meeting there computed that point identically.

@@ -38,7 +38,7 @@ public readonly record struct DistrictProfile
     public required float LotDepthMax { get; init; }
 
     // Parking
-    /// <summary>Chance an arterial-frontage lot holds a parking garage (a third of that on side streets, none behind).</summary>
+    /// <summary>Chance an arterial-frontage slot is laid out as a garage lot (a third of that on side streets, none behind).</summary>
     public required float GarageChance { get; init; }
     /// <summary>Chance any lot is a surface parking lot.</summary>
     public required float ParkingLotChance { get; init; }
@@ -52,7 +52,7 @@ public readonly record struct DistrictProfile
             MinHeight = 8f, MaxHeight = 40f, TowerChance = 0.03f, TowerMaxHeight = 72f,
             StreetWidth = 7f, NodeJitter = 0.32f, EdgeDropChance = 0.22f, DiagonalChance = 0.2f, Curvature = 0.3f,
             LotWidthMin = 8f, LotWidthMax = 14f, LotDepthMin = 10f, LotDepthMax = 18f,
-            GarageChance = 0.05f, ParkingLotChance = 0.015f, GarageLevelsMin = 2, GarageLevelsMax = 3,
+            GarageChance = 0.02f, ParkingLotChance = 0.015f, GarageLevelsMin = 2, GarageLevelsMax = 3,
         },
         DistrictType.Residential => new()
         {
@@ -66,7 +66,7 @@ public readonly record struct DistrictProfile
             MinHeight = 8f, MaxHeight = 28f, TowerChance = 0.02f, TowerMaxHeight = 48f,
             StreetWidth = 9f, NodeJitter = 0.24f, EdgeDropChance = 0.15f, DiagonalChance = 0.12f, Curvature = 0.18f,
             LotWidthMin = 8f, LotWidthMax = 14f, LotDepthMin = 10f, LotDepthMax = 16f,
-            GarageChance = 0.08f, ParkingLotChance = 0.03f, GarageLevelsMin = 2, GarageLevelsMax = 3,
+            GarageChance = 0.04f, ParkingLotChance = 0.03f, GarageLevelsMin = 2, GarageLevelsMax = 3,
         },
         DistrictType.Industrial => new()
         {

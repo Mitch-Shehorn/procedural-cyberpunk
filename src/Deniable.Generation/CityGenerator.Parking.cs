@@ -9,21 +9,27 @@ namespace Deniable.Generation;
 //
 // Garage layout, in the frame of its long axis (X) and short axis (Z), seen from above:
 //
-//     +Z  | pillars and parapet along the edge                         |
-//         | ramp up from even decks, climbing +X  ->                   |
-//         |        middle: bays and walkway                            |
-//         |                  <- ramp up from odd decks, climbing -X    |
-//     -Z  | pillars and parapet along the edge                         |
+//     +Z  | pillars and parapet along the edge                              |
+//         | turn |  ramp up from even decks, climbing +X  ->          | turn |
+//         | bay  |        middle: two rows of bays and an aisle        | bay  |
+//         |      |          <- ramp up from odd decks, climbing -X     |      |
+//     -Z  | pillars and parapet along the edge                              |
 //
+// A car comes off one ramp, drives on to the turning bay at that end, U-turns across the
+// garage and goes up the next ramp, which starts at that end on the other side. So the ramp
+// lanes sit a full turning circle apart, and each end keeps a clear bay to turn in.
 // Each deck has a hole over the ramp arriving from below, railed on its open sides.
 public sealed partial class CityGenerator
 {
-    private const float GarageRampRun = 12f;      // 3.2 m up over 12 m: about 15 degrees
-    private const float GarageRampWidth = 3.5f;
+    private const float GarageRampRun = 14f;      // 3.2 m up over 14 m: a 23% ramp, about 13 degrees
+    private const float GarageRampWidth = 3.6f;   // one lane, one way
     private const float GarageEdge = 0.6f;        // band along the long sides for pillars and parapets
-    private const float GarageApproach = 2f;      // deck before the foot of a ramp
-    private const float GarageLanding = 3f;       // deck past the top of a ramp
-    private const float GarageMiddle = 3f;        // walkway between the two ramps, at least
+    private const float GarageTurnBay = 7f;       // clear deck between each end wall and the ramps
+    private const float CarTurnRadius = 6f;       // a car's turning circle, center line, about 12 m across
+
+    // Garage-sized lots (see AddLots): room for two turning bays, a ramp and a full turning circle.
+    private const float GarageLotWidthMin = 30f, GarageLotWidthMax = 38f;
+    private const float GarageLotDepthMin = 26f, GarageLotDepthMax = 32f;
     private const float GarageDeckThickness = 0.3f;
     private const float GaragePillarSize = 0.6f;
     private const float GaragePillarSpacing = 8f;
@@ -42,8 +48,8 @@ public sealed partial class CityGenerator
     /// <summary>
     /// Whether this lot becomes parking, and what kind. Lots on level ground or across one terrace
     /// step qualify (on a step, parking stands on the upper level, entered on the level from there,
-    /// with a foundation below); garages need room for their ramps and stand mostly on arterials.
-    /// Decided from the lot alone.
+    /// with a foundation below). Garages go only on garage-sized slots (see <see cref="AddLots"/>);
+    /// a slot that cannot hold one becomes a surface lot. Decided from the lot alone.
     /// </summary>
     private ParkingSite? ChooseParking(LotCandidate lot, Obb2 footprint, float baseLow, float baseHigh)
     {
@@ -60,25 +66,18 @@ public sealed partial class CityGenerator
 
         var profile = Districts.GetProfile(footprint.Center.X, footprint.Center.Y);
         var rng = new Rng(Hash(lot.Id, Salt.Parking));
-        float garageChance = lot.Rank switch
-        {
-            ArterialFrontRank => profile.GarageChance,
-            StreetFrontRank => profile.GarageChance * 0.3f,
-            _ => 0f,
-        };
-
         float roll = rng.NextFloat();
         int levels = rng.Range(profile.GarageLevelsMin, profile.GarageLevelsMax + 1);
-        if (roll < garageChance && GarageFrame(footprint) is { } frame)
+        if (lot.GarageSlot && GarageFrame(footprint) is { } frame)
         {
             float room = Config.BandTop(Config.MaxBand) - baseHigh - ParapetHeight - 1f;
             levels = Math.Min(levels, (int)(room / ParkingSite.LevelHeight));
             if (levels >= 1) return new ParkingSite(frame, lot.Id, ParkingKind.Garage, baseHigh, levels, baseLow);
         }
 
-        // A lot meant for a garage that has no room for one is paved instead, if a row of bays fits.
+        // A garage slot with no room for a garage is paved instead, if a row of bays fits.
         bool baysFit = MathF.Min(footprint.HalfExtents.X, footprint.HalfExtents.Y) * 2f >= BayDepth + BayAisle + 1f;
-        return roll < garageChance + profile.ParkingLotChance && baysFit
+        return (lot.GarageSlot || roll < profile.ParkingLotChance) && baysFit
             ? new ParkingSite(footprint, lot.Id, ParkingKind.SurfaceLot, baseHigh, 0, baseLow)
             : null;
     }
@@ -88,8 +87,9 @@ public sealed partial class CityGenerator
     {
         var half = footprint.HalfExtents;
         var frame = half.X >= half.Y ? footprint : new Obb2(footprint.Center, new Vector2(half.Y, half.X), footprint.Yaw + MathF.PI * 0.5f);
-        bool longEnough = frame.HalfExtents.X * 2f >= GarageApproach + GarageRampRun + GarageLanding;
-        bool wideEnough = frame.HalfExtents.Y * 2f >= 2f * (GarageEdge + GarageRampWidth) + GarageMiddle;
+        // Each ramp has a turning bay beyond both of its ends; the two ramp lanes are a turning circle apart.
+        bool longEnough = frame.HalfExtents.X * 2f >= 2f * GarageTurnBay + GarageRampRun;
+        bool wideEnough = frame.HalfExtents.Y - GarageEdge - GarageRampWidth * 0.5f >= CarTurnRadius;
         return longEnough && wideEnough ? frame : null;
     }
 
@@ -157,7 +157,7 @@ public sealed partial class CityGenerator
         float middle = W - GarageEdge - GarageRampWidth - 0.3f;
         for (int level = 0; level <= site.Levels; level++)
         {
-            AddBays(blocks, f, -L + GarageApproach, L - GarageApproach, -middle, middle, site.DeckTop(level));
+            AddBays(blocks, f, -L + GarageTurnBay, L - GarageTurnBay, -middle, middle, site.DeckTop(level));
         }
 
         // Pillars along the long sides and across the ends, holding up every deck to the roof.
@@ -182,14 +182,15 @@ public sealed partial class CityGenerator
 
     /// <summary>
     /// Where the ramp up from deck <paramref name="level"/> runs, in the garage's frame: even decks
-    /// climb +X along the +Z side, odd decks climb -X along the -Z side.
+    /// climb +X along the +Z side, odd decks climb -X along the -Z side, each starting at the edge
+    /// of a turning bay.
     /// </summary>
     internal static (float X0, float X1, float Z0, float Z1, bool ClimbsPlusX) RampSpan(int level, float halfLength, float halfWidth)
     {
         float L = halfLength, W = halfWidth;
         return level % 2 == 0
-            ? (-L + GarageApproach, -L + GarageApproach + GarageRampRun, W - GarageEdge - GarageRampWidth, W - GarageEdge, true)
-            : (L - GarageApproach - GarageRampRun, L - GarageApproach, -W + GarageEdge, -W + GarageEdge + GarageRampWidth, false);
+            ? (-L + GarageTurnBay, -L + GarageTurnBay + GarageRampRun, W - GarageEdge - GarageRampWidth, W - GarageEdge, true)
+            : (L - GarageTurnBay - GarageRampRun, L - GarageTurnBay, -W + GarageEdge, -W + GarageEdge + GarageRampWidth, false);
     }
 
     /// <summary>

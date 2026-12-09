@@ -25,3 +25,15 @@ lot back to a building if that would leave more than a 10 cm step.
 | ![](after-garage-roof-render.png) | Offline render: a six-level garage; bays on the roof deck, the railed opening over the last ramp, ramps (orange) on every level |
 | ![](after-garage-side-render.png) | Offline render: a garage from the side, ramps switching back between levels |
 | ![](after-surface-lot-render.png) | Offline render: a surface lot beside a street, two rows of bays |
+
+**Follow-up (with the scale pass, #13):** in game, the ramps started 2 m from the end wall
+and the two ramp lanes were a few meters apart: no car could have turned onto them. Garages
+now stand on garage-sized lots (30 to 38 m along the street) laid out for them, with a 7 m
+turning bay at each end and the ramp lanes a full turning circle (6 m radius) apart. Ramps
+are a little gentler too (23%, about 13 degrees).
+
+| Image | What it shows |
+| --- | --- |
+| ![](before-ramp-at-end-wall-ingame.png) | In-game before: a ramp starting right at the end wall |
+| ![](after-garage-turning-bays-render.png) | Offline render, upper floors cut away: the ground deck, its turning bays, the first ramp and the bays between the lanes |
+| ![](after-garage-turning-bays-full-render.png) | The same garage whole: four levels on a 31 m lot |
