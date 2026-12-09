@@ -101,6 +101,21 @@ public sealed class RoadNetwork
     /// <summary>How far around a point the ground is averaged for the highway deck height.</summary>
     private const float HighwaySmoothingRadius = 48f;
 
+    /// <summary>A dead-end street within this distance ahead of an arterial's centerline runs on to meet it.</summary>
+    private const float ArterialReach = 40f;
+
+    /// <summary>A dead-end street that crossed an arterial no more than this far back stops at the crossing instead.</summary>
+    private const float StubReach = 40f;
+
+    /// <summary>A dead-end street running beside an arterial, this close to its edge, turns to meet it.</summary>
+    private const float SideReach = 24f;
+
+    /// <summary>A street runs on into an arterial only if it meets it at 35° or more (the sine of that).</summary>
+    private const float MinMeetingSine = 0.57f;
+
+    /// <summary>Shorter streets (after meeting an arterial) are left out.</summary>
+    private const float MinStreetLength = 6f;
+
     private readonly WorldConfig _config;
     private readonly ulong _seed;
     private readonly DistrictMap _districts;
@@ -108,6 +123,7 @@ public sealed class RoadNetwork
     private readonly ulong _warpSeedX;
     private readonly ulong _warpSeedZ;
     private readonly BoundedCache<(RoadClass, int Dir, int I, int J), RoadEdge?> _edgeCache = new(MaxCachedEdges);
+    private readonly BoundedCache<(int Dir, int I, int J), EdgePlan?> _localPlans = new(MaxCachedEdges);
 
     public RoadNetwork(WorldConfig config, ulong seed, DistrictMap districts, Heightfield heightfield)
     {
@@ -147,7 +163,11 @@ public sealed class RoadNetwork
         return _edgeCache.Set(key, BuildEdge(roadClass, dir, i, j));
     }
 
-    private RoadEdge? BuildEdge(RoadClass roadClass, int dir, int i, int j)
+    /// <summary>The decisions that make an edge exist or not, and its endpoints: everything but its exact shape.</summary>
+    private readonly record struct EdgePlan(
+        ulong Id, (int I, int J) From, (int I, int J) To, Vector2 A, Vector2 B, DistrictType District, float Width, float Bow);
+
+    private EdgePlan? PlanEdge(RoadClass roadClass, int dir, int i, int j)
     {
         (int I, int J) from, to;
         switch (dir)
@@ -185,28 +205,174 @@ public sealed class RoadNetwork
         // Local streets that would run alongside an arterial are left out; the arterial serves that frontage.
         if (roadClass == RoadClass.Local && NearArterial(mid, width)) return null;
 
+        return new EdgePlan(id, from, to, a, b, district, width, bow);
+    }
+
+    private RoadEdge? BuildEdge(RoadClass roadClass, int dir, int i, int j)
+    {
+        if (PlanEdge(roadClass, dir, i, j) is not { } plan) return null;
+
+        var (a, b) = (plan.A, plan.B);
         float length = Vector2.Distance(a, b);
-        var control = mid + Vector2.Normalize(GeometryMath.Perpendicular(b - a)) * (bow * length);
+        var control = (a + b) * 0.5f + Vector2.Normalize(GeometryMath.Perpendicular(b - a)) * (plan.Bow * length);
         int pieces = Math.Max(1, (int)MathF.Ceiling(length / SegmentLength(roadClass)));
 
-        var points = new Vector2[pieces + 1];
-        var along = new float[pieces + 1];
+        var points = new List<Vector2>(pieces + 1);
         for (int k = 0; k <= pieces; k++)
         {
             float t = k / (float)pieces, u = 1f - t;
-            points[k] = u * u * a + 2f * u * t * control + t * t * b;
-            if (k > 0) along[k] = along[k - 1] + Vector2.Distance(points[k - 1], points[k]);
+            points.Add(u * u * a + 2f * u * t * control + t * t * b);
         }
 
-        var heights = new float[pieces + 1];
+        // A local street that dead-ends beside an arterial runs on to meet it; one that crosses an
+        // arterial and dead-ends just beyond stops at it. Either way it ends in a T on the arterial.
+        if (roadClass == RoadClass.Local)
+        {
+            if (LocalDegree(plan.To) == 1) MeetArterial(points);
+            if (LocalDegree(plan.From) == 1)
+            {
+                points.Reverse();
+                MeetArterial(points);
+                points.Reverse();
+            }
+
+            if (PolylineLength(points) < MinStreetLength) return null;
+        }
+
+        var heights = new float[points.Count];
         // Height is a function of position alone (one surface for streets, one for highways),
         // so roads that cross or meet always agree on the height where they touch.
-        for (int k = 0; k <= pieces; k++)
+        for (int k = 0; k < points.Count; k++)
         {
             heights[k] = roadClass == RoadClass.Highway ? HighwayHeight(points[k]) : StreetHeight(points[k]);
         }
 
-        return new RoadEdge(id, roadClass, width, district, points, heights);
+        return new RoadEdge(plan.Id, roadClass, plan.Width, plan.District, points, heights);
+    }
+
+    /// <summary>
+    /// How many local streets meet at lattice node (i, j), counting only whether each exists
+    /// (never its final shape), so asking never depends on another street's adjustments.
+    /// </summary>
+    private int LocalDegree((int I, int J) node)
+    {
+        var (i, j) = node;
+        int degree = 0;
+        foreach (var (dir, ci, cj) in IncidentLocalEdges(i, j))
+        {
+            if (LocalPlan(dir, ci, cj) is { } plan && (plan.From == node || plan.To == node)) degree++;
+        }
+
+        return degree;
+    }
+
+    private static (int Dir, int I, int J)[] IncidentLocalEdges(int i, int j) => new[]
+    {
+        (0, i, j), (0, i - 1, j), (1, i, j), (1, i, j - 1),
+        (2, i, j), (2, i - 1, j - 1), (2, i - 1, j), (2, i, j - 1),
+    };
+
+    private EdgePlan? LocalPlan(int dir, int i, int j)
+    {
+        var key = (dir, i, j);
+        if (_localPlans.TryGetValue(key, out var plan)) return plan;
+        return _localPlans.Set(key, PlanEdge(RoadClass.Local, dir, i, j));
+    }
+
+    /// <summary>
+    /// Ends the polyline (at its last point, a dead end) on an arterial's centerline, if one is
+    /// close: cut back to where it last crossed one, or else run on straight ahead to one, or
+    /// else turn to the nearest one beside it. Left as it is when no arterial is close.
+    /// </summary>
+    private void MeetArterial(List<Vector2> points)
+    {
+        var end = points[^1];
+        var arterials = EdgesNear(Rect2.Around(end, end, ArterialReach + 16f), RoadClass.Arterial);
+        if (arterials.Count == 0) return;
+
+        // 1. Crossed an arterial just before dead-ending: stop at the crossing.
+        float limit = MathF.Min(StubReach, PolylineLength(points) * 0.6f), walked = 0f;
+        for (int k = points.Count - 1; k > 0 && walked < limit; k--)
+        {
+            float? cut = null;
+            foreach (var arterial in arterials)
+            foreach (var s in arterial.Segments)
+            {
+                if (GeometryMath.SegmentCrossing(points[k - 1], points[k], s.A, s.B) is { } t && (cut is null || t > cut)) cut = t;
+            }
+
+            if (cut is { } at)
+            {
+                var crossing = Vector2.Lerp(points[k - 1], points[k], at);
+                if (walked + Vector2.Distance(crossing, points[k]) > limit) return;
+
+                points.RemoveRange(k, points.Count - k);
+                points.Add(crossing);
+                return;
+            }
+
+            walked += Vector2.Distance(points[k - 1], points[k]);
+        }
+
+        // 2. Heading for an arterial: run on straight ahead to its centerline, unless it would
+        //    meet it at a glancing angle and leave a long sliver of ground between the two.
+        var heading = Vector2.Normalize(end - points[^2]);
+        var ray = end + heading * ArterialReach;
+        float? nearest = null;
+        float nearestSine = 0f;
+        foreach (var arterial in arterials)
+        foreach (var s in arterial.Segments)
+        {
+            if (GeometryMath.SegmentCrossing(end, ray, s.A, s.B) is not { } t || (nearest is not null && t >= nearest)) continue;
+
+            var along = Vector2.Normalize(s.B - s.A);
+            nearest = t;
+            nearestSine = MathF.Abs(heading.X * along.Y - heading.Y * along.X);
+        }
+
+        if (nearest is { } ahead && nearestSine >= MinMeetingSine)
+        {
+            ExtendTo(points, Vector2.Lerp(end, ray, ahead));
+            return;
+        }
+
+        // 3. Beside an arterial (heading along it, not away from it): turn to meet it.
+        Vector2? target = null;
+        float best = float.MaxValue;
+        foreach (var arterial in arterials)
+        foreach (var s in arterial.Segments)
+        {
+            var p = GeometryMath.ClosestOnSegment(end, s.A, s.B);
+            float gap = Vector2.Distance(end, p) - arterial.Width * 0.5f;
+            if (gap < best)
+            {
+                best = gap;
+                target = p;
+            }
+        }
+
+        if (target is { } side && best <= SideReach && Vector2.Dot(Vector2.Normalize(side - end), heading) > -0.2f)
+        {
+            ExtendTo(points, side);
+        }
+    }
+
+    /// <summary>Adds a straight run from the polyline's last point to <paramref name="target"/>, in local-street-sized pieces.</summary>
+    private static void ExtendTo(List<Vector2> points, Vector2 target)
+    {
+        var end = points[^1];
+        float length = Vector2.Distance(end, target);
+        if (length < 0.05f) return;
+
+        int pieces = Math.Max(1, (int)MathF.Ceiling(length / SegmentLength(RoadClass.Local)));
+        for (int k = 1; k <= pieces; k++) points.Add(Vector2.Lerp(end, target, k / (float)pieces));
+    }
+
+    private static float PolylineLength(List<Vector2> points)
+    {
+        float length = 0f;
+        for (int k = 1; k < points.Count; k++) length += Vector2.Distance(points[k - 1], points[k]);
+        return length;
     }
 
     /// <summary>The street surface height at any point: the natural ground, before terracing.</summary>

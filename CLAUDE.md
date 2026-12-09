@@ -67,6 +67,11 @@ See README.md for setup and docs/design.md for the design direction.
   above the surface, sidewalks 3 cm below, verges 6 cm below. `PavingTests` checks this.
 - Road pieces end exactly at their joints (no end extension); the outside of each bend is
   filled by a bevel piece (`Obb2.Joint`), so nothing overlaps or pokes out along a curve.
+- Local streets never stop beside an arterial (`RoadNetwork.MeetArterial`): a dead end
+  (judged from which lattice streets exist, never from their adjusted shapes) is cut back to
+  an arterial it crossed within 40 m, or runs on straight into one ahead (met at 35° or
+  more), or turns to meet one beside it; either way it ends on the arterial's centerline,
+  a T junction. Remaining dead ends are deliberate cul-de-sacs.
 - Intersections get one 16-sided pad each (eight strips, see `AddRoundPad`), deduplicated
   per junction point; streets meeting there computed that point identically.
 - Generation runs in stages, connections first: infrastructure, massing, connectors,
