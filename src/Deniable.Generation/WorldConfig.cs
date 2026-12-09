@@ -47,13 +47,21 @@ public sealed record WorldConfig
 
     /// <summary>
     /// Hill shape: ground = (hill noise in 0..1 - LowlandCutoff) × HillAmplitude + ridge noise × RidgeAmplitude,
-    /// clamped to 0..TerrainMaxHeight. Raising LowlandCutoff flattens more of the city to street level.
+    /// eased into 0..TerrainMaxHeight (see <see cref="TerrainEdgeSoftness"/>). Raising LowlandCutoff flattens
+    /// more of the city to street level.
     /// </summary>
     public float HillWavelength { get; init; } = 600f;
     public float HillAmplitude { get; init; } = 110f;
     public float LowlandCutoff { get; init; } = 0.3f;
     public float RidgeWavelength { get; init; } = 220f;
     public float RidgeAmplitude { get; init; } = 12f;
+
+    /// <summary>
+    /// How gently hills meet the lowlands and their flat tops, in meters of height: within this
+    /// much of 0 or <see cref="TerrainMaxHeight"/> the ground eases in instead of being cut off.
+    /// A hard cut leaves a crease that draped paving cannot follow.
+    /// </summary>
+    public float TerrainEdgeSoftness { get; init; } = 6f;
 
     /// <summary>Bottom of the terrain cells (they are solid down to here, below any stairwell floor).</summary>
     public float TerrainBottom { get; init; } = -8f;

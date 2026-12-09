@@ -19,8 +19,14 @@ public sealed partial class CityGenerator
 
     private const float HighwayDeckThickness = 1f;
 
-    /// <summary>Largest side of one draped tile. Smaller tiles follow the curve of the hills more closely.</summary>
+    /// <summary>Largest side of one draped tile.</summary>
     private const float MaxDrapedTile = 8f;
+
+    /// <summary>Draped tiles are split until their flat triangles stay this close to the surface everywhere...</summary>
+    private const float DrapeTolerance = 0.004f;
+
+    /// <summary>...or until they are this small.</summary>
+    private const float MinDrapedTile = 0.5f;
 
     private void AddTerrain(List<Block> blocks, Rect2 chunk, Dictionary<(int, int), float> pits)
     {
@@ -48,7 +54,7 @@ public sealed partial class CityGenerator
             // Beside a street the ground is a paved verge that slopes with the street (just under
             // the sidewalk), instead of a flat cell that would step like a staircase along a grade.
             var square = new Obb2(rect.Center, new Vector2(Config.TerrainCellSize * 0.5f), 0f);
-            blocks.Add(Block.Draped(square, Roads.StreetHeight, -TerrainMap.VergeDrop, cell.Top - Config.TerrainBottom, BlockKind.Sidewalk));
+            AddDraped(blocks, square, Roads.StreetHeight, -TerrainMap.VergeDrop, BlockKind.Sidewalk, cell.Top - Config.TerrainBottom);
         }
     }
 
@@ -63,16 +69,31 @@ public sealed partial class CityGenerator
 
         foreach (var edge in streets)
         {
+            float half = edge.Width * 0.5f;
             foreach (var segment in edge.Segments)
             {
-                if (!chunk.Contains(segment.Midpoint)) continue;
+                // Pieces end exactly at their joints; bends get a joint piece (see Obb2.Joint)
+                // instead of overlapping ends, which poked out on the inside of every curve.
+                if (chunk.Contains(segment.Midpoint))
+                {
+                    owned.Add(segment);
+                    AddDraped(blocks, Obb2.AlongSegment(segment.A, segment.B, half + setback, 0f), ground, -SidewalkDrop, BlockKind.Sidewalk);
+                    AddDraped(blocks, Obb2.AlongSegment(segment.A, segment.B, half, 0f), ground, RoadSurfaceTop, BlockKind.Road);
+                }
 
-                owned.Add(segment);
-                float half = segment.Width * 0.5f;
-                var sidewalk = Obb2.AlongSegment(segment.A, segment.B, half + setback, 0.5f);
-                var road = Obb2.AlongSegment(segment.A, segment.B, half, 0.5f);
-                AddDraped(blocks, sidewalk, ground, -SidewalkDrop, BlockKind.Sidewalk);
-                AddDraped(blocks, road, ground, RoadSurfaceTop, BlockKind.Road);
+                if (segment.Index > 0 && chunk.Contains(segment.A))
+                {
+                    var before = edge.Segments[segment.Index - 1].A;
+                    if (Obb2.Joint(before, segment.A, segment.B, half + setback) is { } walkJoint)
+                    {
+                        AddDraped(blocks, walkJoint, ground, -SidewalkDrop, BlockKind.Sidewalk);
+                    }
+
+                    if (Obb2.Joint(before, segment.A, segment.B, half) is { } roadJoint)
+                    {
+                        AddDraped(blocks, roadJoint, ground, RoadSurfaceTop, BlockKind.Road);
+                    }
+                }
             }
 
             NoteJunction(junctions, chunk, edge.Points[0], edge.Width);
@@ -99,10 +120,16 @@ public sealed partial class CityGenerator
         {
             foreach (var segment in edge.Segments)
             {
+                if (segment.Index > 0 && chunk.Contains(segment.A)
+                    && Obb2.Joint(edge.Segments[segment.Index - 1].A, segment.A, segment.B, edge.Width * 0.5f) is { } joint)
+                {
+                    AddDraped(blocks, joint, deckHeight, 0f, BlockKind.HighwayDeck, HighwayDeckThickness);
+                }
+
                 if (!chunk.Contains(segment.Midpoint)) continue;
 
                 owned.Add(segment);
-                var deck = Obb2.AlongSegment(segment.A, segment.B, segment.Width * 0.5f, 0.5f);
+                var deck = Obb2.AlongSegment(segment.A, segment.B, segment.Width * 0.5f, 0f);
                 AddDraped(blocks, deck, deckHeight, 0f, BlockKind.HighwayDeck, HighwayDeckThickness);
 
                 // A pillar under every other piece, unless it would stand in a street or an entrance.
@@ -152,9 +179,12 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>
-    /// A slab draped over a height surface, split into tiles of at most
-    /// <see cref="MaxDrapedTile"/> so its top tracks the surface closely; neighboring tiles,
-    /// and other slabs overlapping them, then meet flush.
+    /// A slab draped over a height surface, split into tiles of at most <see cref="MaxDrapedTile"/>,
+    /// and smaller where the surface curves, until every tile's top (two flat triangles) stays
+    /// within <see cref="DrapeTolerance"/> of the surface. Overlapping paving (crossing streets,
+    /// junction pads, sidewalks under roads) is then always within a centimeter of the same
+    /// height, so the few centimeters between layers (road over sidewalk over verge) keep each
+    /// one hidden under the next.
     /// </summary>
     private static void AddDraped(List<Block> blocks, Obb2 footprint, Func<Vector2, float> ground, float lift, BlockKind kind,
         float thickness = StreetSlabThickness)
@@ -168,9 +198,48 @@ public sealed partial class CityGenerator
         for (int x = 0; x < nx; x++)
         {
             var local = new Vector2(-half.X + tileHalf.X * (2 * x + 1), -half.Y + tileHalf.Y * (2 * z + 1));
-            var tile = new Obb2(footprint.ToWorld(local), tileHalf, footprint.Yaw);
-            blocks.Add(Block.Draped(tile, ground, lift, thickness, kind));
+            AddDrapedTile(blocks, new Obb2(footprint.ToWorld(local), tileHalf, footprint.Yaw), ground, lift, kind, thickness);
         }
+    }
+
+    private static void AddDrapedTile(List<Block> blocks, Obb2 tile, Func<Vector2, float> ground, float lift, BlockKind kind,
+        float thickness)
+    {
+        var half = tile.HalfExtents;
+        var c = tile.Corners();
+        float h0 = ground(c[0]), h1 = ground(c[1]), h2 = ground(c[2]), h3 = ground(c[3]);
+        bool canSplitX = half.X * 2f >= MinDrapedTile * 2f, canSplitZ = half.Y * 2f >= MinDrapedTile * 2f;
+        if ((canSplitX || canSplitZ) && DrapeError(c, h0, h1, h2, h3, ground) > DrapeTolerance)
+        {
+            // Halve the long side (both, if the tile is about square).
+            bool splitX = canSplitX && half.X >= half.Y * 0.7f;
+            bool splitZ = canSplitZ && half.Y >= half.X * 0.7f;
+            int nx = splitX ? 2 : 1, nz = splitZ ? 2 : 1;
+            var subHalf = new Vector2(half.X / nx, half.Y / nz);
+            for (int z = 0; z < nz; z++)
+            for (int x = 0; x < nx; x++)
+            {
+                var local = new Vector2(-half.X + subHalf.X * (2 * x + 1), -half.Y + subHalf.Y * (2 * z + 1));
+                AddDrapedTile(blocks, new Obb2(tile.ToWorld(local), subHalf, tile.Yaw), ground, lift, kind, thickness);
+            }
+
+            return;
+        }
+
+        blocks.Add(Block.Draped(tile, new Vector4(h0 + lift, h1 + lift, h2 + lift, h3 + lift), thickness, kind));
+    }
+
+    /// <summary>
+    /// How far the tile's top, two flat triangles (0, 1, 2) and (0, 2, 3) through its corners,
+    /// strays from the surface: checked at the middle of each side and at the center.
+    /// </summary>
+    private static float DrapeError(Vector2[] c, float h0, float h1, float h2, float h3, Func<Vector2, float> ground)
+    {
+        float error = MathF.Abs(ground((c[0] + c[2]) * 0.5f) - (h0 + h2) * 0.5f);
+        error = MathF.Max(error, MathF.Abs(ground((c[0] + c[1]) * 0.5f) - (h0 + h1) * 0.5f));
+        error = MathF.Max(error, MathF.Abs(ground((c[1] + c[2]) * 0.5f) - (h1 + h2) * 0.5f));
+        error = MathF.Max(error, MathF.Abs(ground((c[2] + c[3]) * 0.5f) - (h2 + h3) * 0.5f));
+        return MathF.Max(error, MathF.Abs(ground((c[3] + c[0]) * 0.5f) - (h3 + h0) * 0.5f));
     }
 
     /// <summary>
