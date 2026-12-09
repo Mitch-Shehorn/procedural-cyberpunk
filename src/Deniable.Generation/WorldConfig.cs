@@ -15,8 +15,8 @@ public sealed record WorldConfig
     /// <summary>Lowest band index (inclusive). Band -1 spans y = -32 to 0.</summary>
     public int MinBand { get; init; } = -1;
 
-    /// <summary>Highest band index (inclusive). Band 7 tops out at y = 256.</summary>
-    public int MaxBand { get; init; } = 7;
+    /// <summary>Highest band index (inclusive). Band 9 tops out at y = 320: hills plus the tallest towers.</summary>
+    public int MaxBand { get; init; } = 9;
 
     /// <summary>Building heights snap to whole floors.</summary>
     public float FloorHeight { get; init; } = 4f;
@@ -33,8 +33,30 @@ public sealed record WorldConfig
     /// <summary>Spacing of the highway lattice: long curves above the city.</summary>
     public float HighwayCellSize { get; init; } = 768f;
 
-    /// <summary>Height of the elevated highway deck surface.</summary>
+    /// <summary>Height of the elevated highway deck above the terrain at its intersections.</summary>
     public float HighwayDeckHeight { get; init; } = 30f;
+
+    /// <summary>Terrain is built from square cells of this size, each flat at one terrace level.</summary>
+    public float TerrainCellSize { get; init; } = 8f;
+
+    /// <summary>Terraces step by this much: one building floor.</summary>
+    public float TerraceStep { get; init; } = 4f;
+
+    /// <summary>Highest the ground rises. The lowlands sit at y = 0; the undercity stays below that.</summary>
+    public float TerrainMaxHeight { get; init; } = 64f;
+
+    /// <summary>
+    /// Hill shape: ground = (hill noise in 0..1 - LowlandCutoff) × HillAmplitude + ridge noise × RidgeAmplitude,
+    /// clamped to 0..TerrainMaxHeight. Raising LowlandCutoff flattens more of the city to street level.
+    /// </summary>
+    public float HillWavelength { get; init; } = 600f;
+    public float HillAmplitude { get; init; } = 110f;
+    public float LowlandCutoff { get; init; } = 0.3f;
+    public float RidgeWavelength { get; init; } = 220f;
+    public float RidgeAmplitude { get; init; } = 12f;
+
+    /// <summary>Bottom of the terrain cells (they are solid down to here).</summary>
+    public float TerrainBottom { get; init; } = -4f;
 
     /// <summary>Gap between a road's edge and the buildings facing it (the sidewalk).</summary>
     public float StreetSetback { get; init; } = 2f;

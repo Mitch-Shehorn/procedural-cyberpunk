@@ -60,19 +60,28 @@ The world is split into 64 m chunks, and each chunk into 32 m vertical **bands**
 (band -1 is the undercity, band 0 starts at street level). Each chunk column is planned
 connections first, then cut into bands:
 
-1. **Infrastructure:** a road network built from three jittered lattices:
+1. **Infrastructure:** terraced ground first: hills from seeded noise, stepped into 4 m
+   terraces on an 8 m grid, never below street level (y = 0). Then a road network built
+   from three jittered lattices:
    - **local streets** (56 m spacing): district rules decide how far intersections
      wander, how often streets are missing or diagonal, and how much they bow, so corp
      cores come out as rough grids and the Slag as a tangle; the whole grid also bends
      gently over long distances
    - **arterials** (224 m): wide, sweeping roads that cut across districts
-   - **highways** (768 m): long elevated curves on pillars
+   - **highways** (768 m): long elevated curves on pillars, riding about 30 m above the
+     ground and never dead-ending
+
+   Roads take their height from the terrace at each intersection and climb steadily
+   between them; the ground is cut down wherever a road passes, leaving retaining walls
+   along streets that run through hillsides.
 2. **Massing:** lots line both sides of every street, facing it, with a second row
    behind the frontage that fills block interiors. Lots shrink to clear roads; where
    lots compete for ground, arterial frontage beats side streets, which beat back lots.
-   Each lot gets a building whose height comes from its district.
-3. **Connectors:** catwalks and skybridges between nearby buildings
-4. Terrain, the undercity, module fill, dressing and reachability validation come next
+   Each lot gets a building whose height comes from its district; on a slope it stands
+   on the highest ground under it, with its foundation exposed on the downhill side.
+3. **Connectors:** catwalks and skybridges between nearby buildings, and ramps between
+   terraces in open ground
+4. Vertical access, the undercity, module fill, dressing and reachability validation come next
 
 Every decision is derived from the world seed and coordinates, so any machine builds
 the same city without talking to its neighbors.

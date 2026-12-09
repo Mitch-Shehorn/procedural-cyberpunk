@@ -10,8 +10,9 @@ public enum RoadClass
     Highway,
 }
 
-/// <summary>One straight piece of a road's centerline.</summary>
-public readonly record struct RoadSegment(Vector2 A, Vector2 B, float Width, RoadClass Class, ulong Id, int Index)
+/// <summary>One straight piece of a road's centerline; <see cref="YA"/> and <see cref="YB"/> are the surface heights at its ends.</summary>
+public readonly record struct RoadSegment(
+    Vector2 A, Vector2 B, float Width, RoadClass Class, ulong Id, int Index, float YA = 0f, float YB = 0f)
 {
     public Vector2 Midpoint => (A + B) * 0.5f;
 
@@ -28,19 +29,22 @@ public sealed class RoadEdge
 {
     private readonly float[] _cumulative;
 
-    public RoadEdge(ulong id, RoadClass roadClass, float width, DistrictType district, IReadOnlyList<Vector2> points)
+    /// <param name="heights">Surface height at each point; all zero when omitted.</param>
+    public RoadEdge(ulong id, RoadClass roadClass, float width, DistrictType district, IReadOnlyList<Vector2> points,
+        IReadOnlyList<float>? heights = null)
     {
         Id = id;
         Class = roadClass;
         Width = width;
         District = district;
         Points = points;
+        Heights = heights ?? new float[points.Count];
 
         var segments = new RoadSegment[points.Count - 1];
         _cumulative = new float[points.Count];
         for (int k = 0; k < segments.Length; k++)
         {
-            segments[k] = new RoadSegment(points[k], points[k + 1], width, roadClass, Hash(id, k), k);
+            segments[k] = new RoadSegment(points[k], points[k + 1], width, roadClass, Hash(id, k), k, Heights[k], Heights[k + 1]);
             _cumulative[k + 1] = _cumulative[k] + segments[k].Length;
         }
 
@@ -62,6 +66,7 @@ public sealed class RoadEdge
     public float Width { get; }
     public DistrictType District { get; }
     public IReadOnlyList<Vector2> Points { get; }
+    public IReadOnlyList<float> Heights { get; }
     public IReadOnlyList<RoadSegment> Segments { get; }
     public float Length { get; }
     public Rect2 Bounds { get; }
@@ -93,18 +98,23 @@ public sealed class RoadNetwork
 {
     private const int MaxCachedEdges = 60_000;
 
+    /// <summary>Least height of a highway deck above the natural ground beneath it.</summary>
+    private const float MinHighwayClearance = 14f;
+
     private readonly WorldConfig _config;
     private readonly ulong _seed;
     private readonly DistrictMap _districts;
+    private readonly Heightfield _heightfield;
     private readonly ulong _warpSeedX;
     private readonly ulong _warpSeedZ;
     private readonly Dictionary<(RoadClass, int Dir, int I, int J), RoadEdge?> _edgeCache = new();
 
-    public RoadNetwork(WorldConfig config, ulong seed, DistrictMap districts)
+    public RoadNetwork(WorldConfig config, ulong seed, DistrictMap districts, Heightfield heightfield)
     {
         _config = config;
         _seed = seed;
         _districts = districts;
+        _heightfield = heightfield;
         _warpSeedX = Hash(seed, Salt.StreetWarp, 0);
         _warpSeedZ = Hash(seed, Salt.StreetWarp, 1);
     }
@@ -162,10 +172,17 @@ public sealed class RoadNetwork
         var district = _districts.GetDistrict(mid.X, mid.Y);
         var (width, dropChance, curvature) = EdgeRules(roadClass, district);
 
-        ulong id = Hash(_seed, Salt.RoadEdge, (long)roadClass * 4 + dir, i, j);
+        ulong id = EdgeId(roadClass, dir, i, j);
         var rng = new Rng(id);
         bool dropped = rng.Chance(dropChance);
         float bow = (rng.NextFloat() - 0.5f) * 2f * curvature;
+
+        // Highways and arterials never dead-end: a link stays if dropping it would strand either end.
+        if (dropped && roadClass != RoadClass.Local && dir != 2)
+        {
+            dropped = OpenLinks(roadClass, from.I, from.J) >= 2 && OpenLinks(roadClass, to.I, to.J) >= 2;
+        }
+
         if (dropped && dir != 2) return null;
 
         // Local streets that would run alongside an arterial are left out; the arterial serves that frontage.
@@ -176,13 +193,50 @@ public sealed class RoadNetwork
         int pieces = Math.Max(1, (int)MathF.Ceiling(length / SegmentLength(roadClass)));
 
         var points = new Vector2[pieces + 1];
+        var along = new float[pieces + 1];
         for (int k = 0; k <= pieces; k++)
         {
             float t = k / (float)pieces, u = 1f - t;
             points[k] = u * u * a + 2f * u * t * control + t * t * b;
+            if (k > 0) along[k] = along[k - 1] + Vector2.Distance(points[k - 1], points[k]);
         }
 
-        return new RoadEdge(id, roadClass, width, district, points);
+        // Each road climbs at a steady grade from one intersection's terrace level to the other's.
+        float heightA = NodeHeight(roadClass, a), heightB = NodeHeight(roadClass, b);
+        var heights = new float[pieces + 1];
+        for (int k = 0; k <= pieces; k++)
+        {
+            heights[k] = heightA + (heightB - heightA) * (along[k] / along[pieces]);
+
+            // Highways ride over hills between their junctions instead of burying themselves in them.
+            if (roadClass == RoadClass.Highway)
+            {
+                heights[k] = MathF.Max(heights[k], _heightfield.Level(points[k].X, points[k].Y) + MinHighwayClearance);
+            }
+        }
+
+        return new RoadEdge(id, roadClass, width, district, points, heights);
+    }
+
+    private ulong EdgeId(RoadClass roadClass, int dir, int i, int j) => Hash(_seed, Salt.RoadEdge, (long)roadClass * 4 + dir, i, j);
+
+    /// <summary>How many of the four grid links at an intersection survive the random drop (before any are restored).</summary>
+    private int OpenLinks(RoadClass roadClass, int i, int j)
+    {
+        float dropChance = EdgeRules(roadClass, DistrictType.Slag).DropChance; // constant for highways and arterials
+        int open = 0;
+        foreach (var (dir, ei, ej) in new[] { (0, i, j), (1, i, j), (0, i - 1, j), (1, i, j - 1) })
+        {
+            if (!new Rng(EdgeId(roadClass, dir, ei, ej)).Chance(dropChance)) open++;
+        }
+
+        return open;
+    }
+
+    private float NodeHeight(RoadClass roadClass, Vector2 node)
+    {
+        float ground = _heightfield.Level(node.X, node.Y);
+        return roadClass == RoadClass.Highway ? ground + _config.HighwayDeckHeight : ground;
     }
 
     /// <summary>A cell's optional diagonal, from its southwest to northeast corner or southeast to northwest.</summary>
