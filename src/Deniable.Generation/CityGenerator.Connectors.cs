@@ -91,8 +91,11 @@ public sealed partial class CityGenerator
 
     /// <summary>
     /// Ramps between terraces: in open ground (no street, no lot), a cell sitting one terrace
-    /// below a neighboring open cell sometimes gets a ramp climbing onto it, running back over
-    /// the cell behind it too so the slope stays walkable (two cells of run per terrace step).
+    /// below a neighboring open cell may get a ramp climbing onto it, running back over the cell
+    /// behind it too so the slope stays walkable (two cells of run per terrace step). Only in the
+    /// middle of a straight stretch of terrace wall (the cells either side face the same wall),
+    /// never at a corner or around a small block; along each stretch, only the spot that scores
+    /// highest within <see cref="TerraceRampSpacing"/> cells either way gets one.
     /// </summary>
     private void AddTerraceRamps(List<Block> blocks, Rect2 chunk, HashSet<(int, int)> reserved)
     {
@@ -102,27 +105,72 @@ public sealed partial class CityGenerator
         for (int j = j0; j < j0 + perChunk; j++)
         for (int i = i0; i < i0 + perChunk; i++)
         {
-            var cell = Terrain.Cell(i, j);
-            if (cell.UnderRoad || reserved.Contains((i, j)) || !IsLotFree(i, j)) continue;
-            if (!new Rng(Hash(WorldSeed, Salt.TerraceRamp, i, j)).Chance(0.75f)) continue;
-
             foreach (var (di, dj, rise) in RampDirections)
             {
-                // The ramp runs over this cell and the one behind it (same level), up onto the next terrace.
-                var next = Terrain.Cell(i + di, j + dj);
-                var behind = Terrain.Cell(i - di, j - dj);
-                if (next.UnderRoad || MathF.Abs(next.Top - (cell.Top + Config.TerraceStep)) > 0.01f) continue;
-                if (behind.UnderRoad || MathF.Abs(behind.Top - cell.Top) > 0.01f) continue;
-                if (!IsLotFree(i + di, j + dj) || !IsLotFree(i - di, j - dj)) continue;
-                if (reserved.Contains((i + di, j + dj)) || reserved.Contains((i - di, j - dj))) continue;
+                if (RampScore(i, j, di, dj, reserved) is not { } score) continue;
 
+                // Beaten by a better spot along the same wall nearby? (Ties go to the lower position.)
+                int pi = dj, pj = di; // across the climb, along the wall
+                bool beaten = false;
+                for (int step = -TerraceRampSpacing; step <= TerraceRampSpacing && !beaten; step++)
+                {
+                    if (step == 0) continue;
+                    if (RampScore(i + pi * step, j + pj * step, di, dj, reserved) is { } other)
+                    {
+                        beaten = other > score || (other == score && step < 0);
+                    }
+                }
+
+                if (beaten) continue;
+
+                float level = Terrain.Cell(i, j).Top;
                 var here = Terrain.CellRect(i, j);
                 var back = Terrain.CellRect(i - di, j - dj);
                 var run = new Rect2(MathF.Min(here.MinX, back.MinX), MathF.Min(here.MinZ, back.MinZ),
                     MathF.Max(here.MaxX, back.MaxX), MathF.Max(here.MaxZ, back.MaxZ));
-                blocks.Add(new Block(Aabb.FromRect(run, cell.Top, cell.Top + Config.TerraceStep), BlockKind.Ramp, rise));
+                blocks.Add(new Block(Aabb.FromRect(run, level, level + Config.TerraceStep), BlockKind.Ramp, rise));
                 break;
             }
         }
     }
+
+    /// <summary>Terrace ramps along one wall are at least this many cells apart.</summary>
+    private const int TerraceRampSpacing = 5;
+
+    /// <summary>
+    /// A random score if a ramp could climb from cell (i, j) in direction (di, dj): open ground
+    /// at the foot of a straight terrace wall, with the cell behind free for the rest of the run.
+    /// Null if not. Depends only on the cell and its surroundings, so neighboring columns agree.
+    /// </summary>
+    private ulong? RampScore(int i, int j, int di, int dj, HashSet<(int, int)> reserved)
+    {
+        float level = Terrain.Cell(i, j).Top;
+        if (!FacesWall(i, j, di, dj, level)) return null;
+
+        int pi = dj, pj = di;
+        if (!FacesWall(i + pi, j + pj, di, dj, level) || !FacesWall(i - pi, j - pj, di, dj, level)) return null;
+        if (!IsLotFree(i, j) || !IsLotFree(i + di, j + dj) || !IsLotFree(i - di, j - dj)) return null;
+        // (The column's reserved cells reach well past it: far enough for neighbors compared along a wall.)
+        if (reserved.Contains((i, j)) || reserved.Contains((i + di, j + dj)) || reserved.Contains((i - di, j - dj))) return null;
+
+        return Hash(WorldSeed, Salt.TerraceRamp, i, j, di * 3 + dj);
+    }
+
+    /// <summary>
+    /// Whether cell (i, j), at <paramref name="level"/>, sits at the foot of a terrace wall in
+    /// direction (di, dj): the cell beyond is one terrace up, the cell behind is level with it,
+    /// and none of the three is paved.
+    /// </summary>
+    private bool FacesWall(int i, int j, int di, int dj, float level)
+    {
+        var here = Terrain.Cell(i, j);
+        var next = Terrain.Cell(i + di, j + dj);
+        var behind = Terrain.Cell(i - di, j - dj);
+        return !here.UnderRoad && !next.UnderRoad && !behind.UnderRoad
+               && MathF.Abs(here.Top - level) < 0.01f
+               && MathF.Abs(next.Top - (level + Config.TerraceStep)) < 0.01f
+               && MathF.Abs(behind.Top - level) < 0.01f;
+    }
+
+    private static int FloorMod(int a, int b) => ((a % b) + b) % b;
 }

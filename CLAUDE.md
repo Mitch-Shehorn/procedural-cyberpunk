@@ -59,7 +59,13 @@ See README.md for setup and docs/design.md for the design direction.
   smooth unterraced ground), so crossing and meeting streets always agree. Cells under a
   street or its sidewalks become paved verges, draped just under the sidewalk
   (`TerrainMap.VergeDrop`), so the ground slopes with the street instead of stepping;
-  terrain yields to streets, never the other way round. Highways have their own height surface
+  terrain yields to streets, never the other way round. A ground cell squeezed between
+  paving and higher ground, or boxed in by paving, is paved too (`TerrainMap.CloseGaps`,
+  worked out with a margin around each block so blocks agree); otherwise it showed as a
+  square pit beside the street.
+- Terrace ramps go only in the middle of straight terrace walls (the cells either side face
+  the same wall), and along each wall only the best-scoring spot within 5 cells either way
+  gets one (`AddTerraceRamps`, `RampScore`). Highways have their own height surface
   (`RoadNetwork.HighwayHeight`: 30 m above the ground averaged over a wide cross).
 - Sloped surfaces are `Block.Rise` shapes: wedges (terrace ramps and stairs, flat
   underneath) and draped slabs (`RampRise.PerCorner`: each top corner at its own height,

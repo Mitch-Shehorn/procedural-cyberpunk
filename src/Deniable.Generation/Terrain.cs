@@ -125,13 +125,17 @@ public sealed class TerrainMap
     /// All cells of one chunk-sized block at once (one road lookup for the whole block).
     /// Where a street (with its sidewalks) covers a cell, the ground meets the street's
     /// lowest point within the cell: cut down on a hillside, filled up over a dip.
+    ///
+    /// Then gaps too small to stand as terraces are closed (see <see cref="CloseGaps"/>). That
+    /// looks at neighbors, so the block is worked out with a margin of <see cref="GapMargin"/>
+    /// cells around it, and every block agrees on the cells they share.
     /// </summary>
     private TerrainCell[] ComputeBlock(int bi, int bj)
     {
-        int n = CellsPerChunk;
-        int i0 = bi * n, j0 = bj * n;
-        var area = new Rect2(i0 * CellSize, j0 * CellSize, (i0 + n) * CellSize, (j0 + n) * CellSize);
-        var underStreet = new bool[n * n];
+        int n = CellsPerChunk, m = GapMargin, size = n + 2 * m;
+        int i0 = bi * n - m, j0 = bj * n - m;
+        var area = new Rect2(i0 * CellSize, j0 * CellSize, (i0 + size) * CellSize, (j0 + size) * CellSize);
+        var paved = new bool[size * size];
 
         foreach (var roadClass in new[] { RoadClass.Local, RoadClass.Arterial })
         {
@@ -152,41 +156,101 @@ public sealed class TerrainMap
             }
         }
 
-        void MarkPaved(Obb2 paved)
+        void MarkPaved(Obb2 piece)
         {
-            var bounds = paved.Bounds();
+            var bounds = piece.Bounds();
             if (!bounds.Overlaps(area)) return;
 
-            int ci0 = Math.Max(i0, (int)MathF.Floor(bounds.MinX / CellSize)), ci1 = Math.Min(i0 + n - 1, (int)MathF.Floor(bounds.MaxX / CellSize));
-            int cj0 = Math.Max(j0, (int)MathF.Floor(bounds.MinZ / CellSize)), cj1 = Math.Min(j0 + n - 1, (int)MathF.Floor(bounds.MaxZ / CellSize));
+            int ci0 = Math.Max(i0, (int)MathF.Floor(bounds.MinX / CellSize)), ci1 = Math.Min(i0 + size - 1, (int)MathF.Floor(bounds.MaxX / CellSize));
+            int cj0 = Math.Max(j0, (int)MathF.Floor(bounds.MinZ / CellSize)), cj1 = Math.Min(j0 + size - 1, (int)MathF.Floor(bounds.MaxZ / CellSize));
             for (int cj = cj0; cj <= cj1; cj++)
             for (int ci = ci0; ci <= ci1; ci++)
             {
                 var cellBox = new Obb2(CellRect(ci, cj).Center, new Vector2(CellSize * 0.5f), 0f);
-                if (paved.Overlaps(cellBox, tolerance: 0f)) underStreet[(cj - j0) * n + (ci - i0)] = true;
+                if (piece.Overlaps(cellBox, tolerance: 0f)) paved[(cj - j0) * size + (ci - i0)] = true;
             }
         }
+
+        var tops = new float[size * size];
+        for (int dj = 0; dj < size; dj++)
+        for (int di = 0; di < size; di++)
+        {
+            int k = dj * size + di;
+            tops[k] = paved[k] ? PavedTop(i0 + di, j0 + dj) : _heightfield.Level((i0 + di + 0.5f) * CellSize, (j0 + dj + 0.5f) * CellSize);
+        }
+
+        CloseGaps(paved, tops, size, i0, j0);
 
         var cells = new TerrainCell[n * n];
         for (int dj = 0; dj < n; dj++)
         for (int di = 0; di < n; di++)
         {
-            int k = dj * n + di;
-            var rect = CellRect(i0 + di, j0 + dj);
-            var center = rect.Center;
-            bool underRoad = underStreet[k];
-
-            // Streets are draped over the smooth ground, so under one the cell's recorded top is just
-            // below the lowest point of that surface within the cell. (It is drawn draped too, as a
-            // paved verge following the street: see CityGenerator.AddTerrain.)
-            float top = underRoad
-                ? MathF.Min(MathF.Min(_roads.StreetHeight(new Vector2(rect.MinX, rect.MinZ)), _roads.StreetHeight(new Vector2(rect.MaxX, rect.MinZ))),
-                      MathF.Min(_roads.StreetHeight(new Vector2(rect.MinX, rect.MaxZ)), _roads.StreetHeight(new Vector2(rect.MaxX, rect.MaxZ)))) - VergeDrop
-                : _heightfield.Level(center.X, center.Y);
-            cells[k] = new TerrainCell(i0 + di, j0 + dj, top, underRoad);
+            int k = (dj + m) * size + di + m;
+            cells[dj * n + di] = new TerrainCell(i0 + m + di, j0 + m + dj, tops[k], paved[k]);
         }
 
         return cells;
+    }
+
+    /// <summary>Cells of margin around a block when closing gaps: one per pass, plus one for the neighbors looked at.</summary>
+    private const int GapMargin = GapPasses + 1;
+
+    private const int GapPasses = 3;
+
+    /// <summary>
+    /// Closes ground cells too small to stand as terraces, which showed as square pits and
+    /// trenches beside streets: the flat terrace cells next to a street sit up to a whole
+    /// terrace below the paving, and one squeezed between paving and higher ground (or boxed in
+    /// by paving) was left as a hole. Such a cell becomes paving too, following the same smooth
+    /// surface as the street beside it, so it meets that paving flush. A one-cell trench between
+    /// two terraces, with no paving beside it, is filled to the lower of its two sides.
+    /// Each pass reads only the previous one, so the result does not depend on the order of cells.
+    /// </summary>
+    private void CloseGaps(bool[] paved, float[] tops, int size, int i0, int j0)
+    {
+        const float Gap = 0.5f;
+        for (int pass = 0; pass < GapPasses; pass++)
+        {
+            var wasPaved = (bool[])paved.Clone();
+            var wasTop = (float[])tops.Clone();
+            int edge = pass + 1;
+            for (int dj = edge; dj < size - edge; dj++)
+            for (int di = edge; di < size - edge; di++)
+            {
+                int k = dj * size + di;
+                if (wasPaved[k]) continue;
+
+                int east = k + 1, west = k - 1, north = k + size, south = k - size;
+                int pavedSides = (wasPaved[east] ? 1 : 0) + (wasPaved[west] ? 1 : 0) + (wasPaved[north] ? 1 : 0) + (wasPaved[south] ? 1 : 0);
+                bool trenchX = wasTop[east] > wasTop[k] + Gap && wasTop[west] > wasTop[k] + Gap;
+                bool trenchZ = wasTop[north] > wasTop[k] + Gap && wasTop[south] > wasTop[k] + Gap;
+                bool besidePavingX = wasPaved[east] || wasPaved[west], besidePavingZ = wasPaved[north] || wasPaved[south];
+
+                if (pavedSides >= 3 || (trenchX && besidePavingX) || (trenchZ && besidePavingZ))
+                {
+                    paved[k] = true;
+                    tops[k] = PavedTop(i0 + di, j0 + dj);
+                }
+                else if (trenchX || trenchZ)
+                {
+                    float fill = float.MaxValue;
+                    if (trenchX) fill = MathF.Min(fill, MathF.Min(wasTop[east], wasTop[west]));
+                    if (trenchZ) fill = MathF.Min(fill, MathF.Min(wasTop[north], wasTop[south]));
+                    tops[k] = fill;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A paved cell's recorded top: just below the lowest point of the street surface within it.
+    /// (It is drawn draped over that surface, as a verge: see CityGenerator.AddTerrain.)
+    /// </summary>
+    private float PavedTop(int i, int j)
+    {
+        var rect = CellRect(i, j);
+        return MathF.Min(MathF.Min(_roads.StreetHeight(new Vector2(rect.MinX, rect.MinZ)), _roads.StreetHeight(new Vector2(rect.MaxX, rect.MinZ))),
+                   MathF.Min(_roads.StreetHeight(new Vector2(rect.MinX, rect.MaxZ)), _roads.StreetHeight(new Vector2(rect.MaxX, rect.MaxZ)))) - VergeDrop;
     }
 
     private static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
@@ -244,5 +308,9 @@ public sealed class TerrainMap
     }
 }
 
-/// <summary>One terrain cell: flat at <see cref="Top"/>; <see cref="UnderRoad"/> if a street was cut through it.</summary>
+/// <summary>
+/// One terrain cell: flat at <see cref="Top"/>, or, if <see cref="UnderRoad"/>, paved and draped
+/// over the street surface (under a street or its sidewalks, or a gap beside them too small to
+/// stand as a terrace).
+/// </summary>
 public readonly record struct TerrainCell(int I, int J, float Top, bool UnderRoad);
