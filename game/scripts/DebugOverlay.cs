@@ -34,7 +34,7 @@ public partial class DebugOverlay : Label
             $"Position {p.X:F1}, {p.Y:F1}, {p.Z:F1}\n" +
             $"Chunk {chunk}  band {chunk.Y}\n" +
             $"District {district}\n" +
-            $"Chunks loaded {Streamer.LoadedCount}, queued {Streamer.PendingCount}\n" +
+            $"Chunks loaded {Streamer.LoadedCount}, columns pending {Streamer.PendingCount} ({Streamer.WorkerCount} workers)\n" +
             $"Mode {(Player.Noclip ? "noclip" : "walk")}\n" +
             "\nWASD move  Shift sprint  Space jump/up  Ctrl down\nN noclip  Esc mouse  F3 hide";
     }

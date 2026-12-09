@@ -8,6 +8,9 @@ See README.md for setup and docs/design.md for the design direction.
 
 - `src/Deniable.Generation/`: the city generator. **No Godot types here, ever.** It must
   build and test without the Godot SDK, and may later run on a headless co-op server.
+  `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
+  `.Infrastructure.cs` (terrain, streets, highways), `.Lots.cs` (lot field, conflict rule,
+  buildings), `.Connectors.cs` (catwalks, terrace ramps) and `Entrances.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
   collision; they hold no generation rules.
 - `tests/Deniable.Generation.Tests/`: a dependency-free test runner. Add a public
@@ -26,12 +29,15 @@ See README.md for setup and docs/design.md for the design direction.
 - Ownership: a column builds the road pieces whose midpoints and the buildings whose
   centers fall inside it (half-open `Rect2.Contains`). Owned geometry may hang over
   into neighbors; it is never built twice.
-- Cross-border decisions (two lots competing for the same ground) are recomputed by
-  every column that cares, from inputs that depend only on the competitors (cached per
-  street, never per column). The lot-conflict rule runs `ConflictRounds` (odd) rounds;
-  raising it means widening `InfluenceRadius` to match (see the comments there).
-- Caches (columns, road edges, lots per street) must never change results. Tests check
-  this by generating in different orders.
+- Cross-border decisions (two lots competing for the same ground) are worked out from
+  inputs that depend only on the competitors, never on which column asks. The lot field
+  (`CityGenerator.Lots.cs`) is keyed by world position, not by column: lot candidates per
+  street, candidates and free terrain cells per chunk-sized block, and each lot's conflict
+  verdict per lot id. The conflict rule runs `ConflictRounds` (odd) rounds over direct
+  rivals; raising it costs time but needs no other change.
+- Caches must never change results: everything cached is a pure function of its key.
+  They are `BoundedCache`s (two generations, so whatever is near the player stays cached).
+  Tests check this by generating in different orders and with differently warmed caches.
 - `HashIsStableAcrossRuns` holds a golden value. If it fails, the hash changed and
   every seed now makes a different city: treat that as save-breaking.
 
@@ -48,9 +54,9 @@ See README.md for setup and docs/design.md for the design direction.
   (`TerrainMap.VergeDrop`), so the ground slopes with the street instead of stepping;
   terrain yields to streets, never the other way round. Highways have their own height surface
   (`RoadNetwork.HighwayHeight`: 30 m above the ground averaged over a wide cross).
-- Sloped surfaces are `Block.Rise` shapes: wedges (terrace ramps, flat underneath), sloped
-  slabs (`Thickness` > 0: unused for now), and draped slabs (`RampRise.PerCorner`: each top
-  corner at its own height). `Block.TopAt` / `BottomAt` give every corner's heights; the
+- Sloped surfaces are `Block.Rise` shapes: wedges (terrace ramps and stairs, flat
+  underneath) and draped slabs (`RampRise.PerCorner`: each top corner at its own height,
+  the underside `Thickness` below). `Block.TopAt` / `BottomAt` give every corner's heights; the
   mesh builder uses them, splitting tops into triangles (0, 1, 2) and (0, 2, 3). Sloped
   shapes are never cut at band boundaries; they belong to the band holding their base.
 - Every paved surface (roads, sidewalks, junction pads, highway decks and their junction
@@ -86,7 +92,11 @@ See README.md for setup and docs/design.md for the design direction.
   then highway interchanges with on-ramps.
 - Buildings are solid: catwalks and rooftops are only reachable in noclip. Next:
   external stair towers and doors (vertical cores), then the validation pass.
-- Chunk building runs on the main thread; move `BuildChunk` to worker threads
-  (one `CityGenerator` per thread) when it starts to hitch.
+- Chunks are built on worker threads (`WorldStreamer`): each worker owns a `CityGenerator`
+  (they are not thread-safe) and builds a whole column's wanted bands into plain mesh
+  arrays (`ChunkMeshBuilder.Prepare`); the main thread only makes nodes
+  (`ChunkMeshBuilder.Instantiate`) within a per-frame budget. Keep engine calls out of
+  `Prepare`. Workers duplicate each other's caches; share read-only road and lot data
+  between them if memory or cold-start time becomes a problem.
 - Large worlds will need floating-origin shifting to avoid float precision jitter.
 - Deep undercity (subway, band -2 and below) is not generated yet.

@@ -55,35 +55,6 @@ public readonly record struct Rect2(float MinX, float MinZ, float MaxX, float Ma
     public static Rect2 Around(Vector2 a, Vector2 b, float pad) => new(
         MathF.Min(a.X, b.X) - pad, MathF.Min(a.Y, b.Y) - pad,
         MathF.Max(a.X, b.X) + pad, MathF.Max(a.Y, b.Y) + pad);
-
-    /// <summary>
-    /// This rectangle with a hole cut out, as up to four non-overlapping pieces.
-    /// Used for slabs with openings (stairwells, shafts).
-    /// </summary>
-    public IEnumerable<Rect2> Subtract(Rect2 hole)
-    {
-        if (!Overlaps(hole))
-        {
-            yield return this;
-            yield break;
-        }
-
-        float hx0 = MathF.Max(MinX, hole.MinX), hx1 = MathF.Min(MaxX, hole.MaxX);
-        float hz0 = MathF.Max(MinZ, hole.MinZ), hz1 = MathF.Min(MaxZ, hole.MaxZ);
-
-        var pieces = new[]
-        {
-            new Rect2(MinX, MinZ, MaxX, hz0), // south strip, full width
-            new Rect2(MinX, hz1, MaxX, MaxZ), // north strip, full width
-            new Rect2(MinX, hz0, hx0, hz1),   // west of the hole
-            new Rect2(hx1, hz0, MaxX, hz1),   // east of the hole
-        };
-
-        foreach (var piece in pieces)
-        {
-            if (!piece.IsEmpty) yield return piece;
-        }
-    }
 }
 
 /// <summary>

@@ -64,7 +64,10 @@ public sealed partial class CityGenerator
     /// <summary>How deep a stairwell is dug: one terrace step.</summary>
     private const float StairwellDepth = 4f;
 
-    private readonly Dictionary<(int, int), Entrance?> _entranceCache = new();
+    private static readonly int[] BothSides = { 1, -1 };
+    private static readonly int[] LeftThenRight = { -1, 1 };
+
+    private readonly BoundedCache<(int, int), Entrance?> _entranceCache = new(MaxCachedEntranceRegions);
 
     /// <summary>Entrances whose cell lies in <paramref name="area"/> (each region's pick, if any).</summary>
     public List<Entrance> EntrancesNear(Rect2 area)
@@ -90,11 +93,7 @@ public sealed partial class CityGenerator
     private Entrance? RegionEntrance(int r, int s)
     {
         if (_entranceCache.TryGetValue((r, s), out var cached)) return cached;
-
-        var entrance = PickEntrance(r, s);
-        if (_entranceCache.Count >= MaxCachedEntranceRegions) _entranceCache.Clear();
-        _entranceCache[(r, s)] = entrance;
-        return entrance;
+        return _entranceCache.Set((r, s), PickEntrance(r, s));
     }
 
     /// <summary>
@@ -111,14 +110,6 @@ public sealed partial class CityGenerator
         var streets = Roads.EdgesNear(region.Expand(24f), RoadClass.Local);
         streets.AddRange(Roads.EdgesNear(region.Expand(24f), RoadClass.Arterial));
 
-        // Lots decide what counts as open ground (no building may sit on an entrance). Any lot that
-        // could touch a cell of this region comes from a street within LotReach of it.
-        var lotArea = region.Expand(LotReach + 2f * Config.TerrainCellSize);
-        var lots = Roads.EdgesNear(lotArea, RoadClass.Local)
-            .Concat(Roads.EdgesNear(lotArea, RoadClass.Arterial))
-            .SelectMany(LotsAlong)
-            .ToList();
-        var lotIndex = new SpatialIndex(lots.Select(l => l.Footprint.Bounds()));
 
         Entrance? best = null;
         ulong bestTie = 0;
@@ -126,7 +117,7 @@ public sealed partial class CityGenerator
         {
             foreach (var segment in edge.Segments)
             {
-                foreach (int side in new[] { 1, -1 })
+                foreach (int side in BothSides)
                 {
                     if (Candidate(edge, segment, side) is not { } candidate) continue;
 
@@ -147,12 +138,8 @@ public sealed partial class CityGenerator
 
         return best;
 
-        bool IsOpen((int I, int J) cell)
-        {
-            var rect = Terrain.CellRect(cell.I, cell.J);
-            var box = new Obb2(rect.Center, new Vector2(Config.TerrainCellSize * 0.5f), 0f);
-            return lotIndex.Near(rect).All(k => !lots[k].Footprint.Overlaps(box, tolerance: 0f));
-        }
+        // Open ground: no lot candidate touches the cell, so no building can ever stand on the entrance.
+        bool IsOpen((int I, int J) cell) => IsLotFree(cell.I, cell.J);
 
         // Walk out from the sidewalk's edge, cell by cell. The first tall wall reachable on the
         // level makes a portal; failing that, the first open cell past the verge may make a stairwell.
@@ -216,7 +203,7 @@ public sealed partial class CityGenerator
 
             float flanks = 0f;
             var across = e.Across;
-            foreach (int a in new[] { -1, 1 })
+            foreach (int a in LeftThenRight)
             {
                 var flankCell = Terrain.Cell(e.Cell.I + across.I * a, e.Cell.J + across.J * a);
                 if (!flankCell.UnderRoad && flankCell.Top >= floor + MinPortalWall - 0.5f) flanks += 1.5f;
@@ -242,7 +229,7 @@ public sealed partial class CityGenerator
 
             var across = e.Across;
             for (int k = 0; k < Entrance.PitLength; k++)
-            foreach (int a in new[] { -1, 1 })
+            foreach (int a in LeftThenRight)
             {
                 var (i, j) = e.Step(k);
                 var wall = Terrain.Cell(i + across.I * a, j + across.J * a);
@@ -316,7 +303,7 @@ public sealed partial class CityGenerator
         var along = new Vector2(e.Into.I, e.Into.J);
         var side = new Vector2(across.I, across.J);
         float length = cell * Entrance.PitLength;
-        foreach (int a in new[] { -1, 1 })
+        foreach (int a in LeftThenRight)
         {
             var center = pitStart + along * (length * 0.5f) + side * (a * (cell * 0.5f + 0.06f));
             var rail = new Obb2(center, new Vector2(length * 0.5f, 0.06f), MathF.Atan2(along.Y, along.X));
@@ -338,7 +325,7 @@ public sealed partial class CityGenerator
         blocks.Add(Block.FromFootprint(FacePanel(face, e, 1.35f, 0.12f, 0.06f), bottom, doorTop, BlockKind.EntranceDoor));
 
         var across = new Vector2(e.Across.I, e.Across.J);
-        foreach (int a in new[] { -1, 1 })
+        foreach (int a in LeftThenRight)
         {
             var pillarCenter = face + across * (a * 1.65f);
             blocks.Add(Block.FromFootprint(FacePanel(pillarCenter, e, 0.3f, 0.3f, 0.3f), bottom, frameTop, BlockKind.EntranceFrame));

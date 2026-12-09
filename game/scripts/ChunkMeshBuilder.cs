@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Deniable.Generation;
 using Godot;
@@ -5,40 +6,89 @@ using Godot;
 namespace Deniable;
 
 /// <summary>
-/// Turns one chunk band of gray-box blocks into a mesh (one surface per material)
-/// plus a static trimesh collider. Placeholder art until the modular kit exists.
+/// One chunk band's geometry as plain arrays, ready to hand to the engine: a vertex and
+/// normal array per material, plus every triangle again for collision. Built off the main
+/// thread by <see cref="ChunkMeshBuilder.Prepare"/>; holds no engine objects.
+/// </summary>
+public sealed class ChunkMesh
+{
+    public required ChunkCoord Coord { get; init; }
+
+    public required List<ChunkSurface> Surfaces { get; init; }
+
+    /// <summary>Every triangle of every surface, three vertices each, for the collision shape.</summary>
+    public required Vector3[] CollisionFaces { get; init; }
+}
+
+/// <summary>The triangles of one material: <see cref="Kind"/> (and for buildings, <see cref="District"/>) picks it.</summary>
+public readonly record struct ChunkSurface(BlockKind Kind, DistrictType District, Vector3[] Vertices, Vector3[] Normals);
+
+/// <summary>
+/// Turns one chunk band of gray-box blocks into a mesh (one surface per material) plus a
+/// static concave collider. Placeholder art until the modular kit exists.
+///
+/// Two halves: <see cref="Prepare"/> does all the math into plain arrays and is safe on any
+/// thread; <see cref="Instantiate"/> creates the engine objects and must run on the main thread.
 /// </summary>
 public static class ChunkMeshBuilder
 {
     private static readonly Dictionary<(BlockKind, DistrictType), StandardMaterial3D> Materials = new();
 
-    public static Node3D Build(ChunkData data)
+    /// <summary>Builds the chunk's triangles. Thread-safe: touches no engine objects and no shared state.</summary>
+    public static ChunkMesh Prepare(ChunkData data)
     {
-        var root = new Node3D { Name = $"Chunk_{data.Coord.X}_{data.Coord.Y}_{data.Coord.Z}" };
-        if (data.Blocks.Count == 0) return root;
+        var surfaces = new List<SurfaceArrays>();
+        var byMaterial = new Dictionary<(BlockKind, DistrictType), SurfaceArrays>();
 
-        var surfaces = new Dictionary<StandardMaterial3D, SurfaceTool>();
         foreach (var block in data.Blocks)
         {
-            var material = MaterialFor(block.Kind, data.District);
-            if (!surfaces.TryGetValue(material, out var tool))
+            var key = MaterialKey(block.Kind, data.District);
+            if (!byMaterial.TryGetValue(key, out var surface))
             {
-                tool = new SurfaceTool();
-                tool.Begin(Mesh.PrimitiveType.Triangles);
-                tool.SetMaterial(material);
-                surfaces[material] = tool;
+                surface = new SurfaceArrays(key.Item1, key.Item2);
+                byMaterial[key] = surface;
+                surfaces.Add(surface);
             }
 
-            AddPrism(tool, block);
+            AddPrism(surface, block);
         }
 
+        int total = 0;
+        foreach (var s in surfaces) total += s.Vertices.Count;
+        var faces = new Vector3[total];
+        int at = 0;
+        var result = new List<ChunkSurface>(surfaces.Count);
+        foreach (var s in surfaces)
+        {
+            if (s.Vertices.Count == 0) continue;
+            s.Vertices.CopyTo(faces, at);
+            at += s.Vertices.Count;
+            result.Add(new ChunkSurface(s.Kind, s.District, s.Vertices.ToArray(), s.Normals.ToArray()));
+        }
+
+        return new ChunkMesh { Coord = data.Coord, Surfaces = result, CollisionFaces = faces };
+    }
+
+    /// <summary>Creates the chunk's node: a mesh and a static collider. Main thread only.</summary>
+    public static Node3D Instantiate(ChunkMesh chunk)
+    {
+        var root = new Node3D { Name = $"Chunk_{chunk.Coord.X}_{chunk.Coord.Y}_{chunk.Coord.Z}" };
+        if (chunk.Surfaces.Count == 0) return root;
+
         var mesh = new ArrayMesh();
-        foreach (var tool in surfaces.Values) tool.Commit(mesh);
+        foreach (var surface in chunk.Surfaces)
+        {
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = surface.Vertices;
+            arrays[(int)Mesh.ArrayType.Normal] = surface.Normals;
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, MaterialFor(surface.Kind, surface.District));
+        }
 
         root.AddChild(new MeshInstance3D { Name = "Mesh", Mesh = mesh });
 
-        var shape = mesh.CreateTrimeshShape();
-        shape.BackfaceCollision = true;
+        var shape = new ConcavePolygonShape3D { BackfaceCollision = true, Data = chunk.CollisionFaces };
         var body = new StaticBody3D { Name = "Collision" };
         body.AddChild(new CollisionShape3D { Shape = shape });
         root.AddChild(body);
@@ -46,12 +96,26 @@ public static class ChunkMeshBuilder
         return root;
     }
 
+    /// <summary>Both halves at once, on the main thread.</summary>
+    public static Node3D Build(ChunkData data) => Instantiate(Prepare(data));
+
+    private sealed class SurfaceArrays(BlockKind kind, DistrictType district)
+    {
+        public BlockKind Kind { get; } = kind;
+
+        public DistrictType District { get; } = district;
+
+        public List<Vector3> Vertices { get; } = new();
+
+        public List<Vector3> Normals { get; } = new();
+    }
+
     /// <summary>
     /// A block as a solid with four footprint corners, each with its own top and underside
-    /// height: a box, a wedge (ramp) or a sloped slab (road on a grade). The heights come
+    /// height: a box, a wedge (ramp) or a draped slab (paving on a slope). The heights come
     /// from the generator (<see cref="Block.TopAt"/>, <see cref="Block.BottomAt"/>).
     /// </summary>
-    private static void AddPrism(SurfaceTool tool, Block block)
+    private static void AddPrism(SurfaceArrays surface, Block block)
     {
         // Footprint corners from the generator (already turned by the block's yaw), in local
         // order: (-x,-z), (+x,-z), (+x,+z), (-x,+z). Using the generator's own math keeps
@@ -60,38 +124,40 @@ public static class ChunkMeshBuilder
         var corners = footprint.Corners();
         var center = new Vector3(footprint.Center.X, 0f, footprint.Center.Y);
 
-        Vector3 Bottom(int i) => new(corners[i].X, block.BottomAt(i), corners[i].Y);
-        Vector3 Top(int i) => new(corners[i].X, block.TopAt(i), corners[i].Y);
-        bool HasHeight(int i) => block.TopAt(i) - block.BottomAt(i) > 1e-4f;
+        Span<Vector3> bottom = stackalloc Vector3[4];
+        Span<Vector3> top = stackalloc Vector3[4];
+        Span<bool> tall = stackalloc bool[4];
+        for (int i = 0; i < 4; i++)
+        {
+            float low = block.BottomAt(i), high = block.TopAt(i);
+            bottom[i] = new Vector3(corners[i].X, low, corners[i].Y);
+            top[i] = new Vector3(corners[i].X, high, corners[i].Y);
+            tall[i] = high - low > 1e-4f;
+        }
 
-        // Underside (sloped for slabs); its normal always points down.
-        var bottomNormal = (Bottom(2) - Bottom(0)).Cross(Bottom(1) - Bottom(3)).Normalized();
-        if (bottomNormal.Y > 0f) bottomNormal = -bottomNormal;
-        AddQuad(tool, bottomNormal, Bottom(0), Bottom(1), Bottom(2), Bottom(3));
+        // Underside (sloped for draped slabs); it always faces down.
+        AddQuad(surface, Vector3.Down, bottom[0], bottom[1], bottom[2], bottom[3]);
 
-        // Top (sloped for ramps and slabs); its normal always points up.
-        var topNormal = (Top(2) - Top(0)).Cross(Top(1) - Top(3)).Normalized();
-        if (topNormal.Y < 0f) topNormal = -topNormal;
-        AddQuad(tool, topNormal, Top(0), Top(1), Top(2), Top(3));
+        // Top (sloped for ramps and draped slabs); it always faces up.
+        AddQuad(surface, Vector3.Up, top[0], top[1], top[2], top[3]);
 
         // Four sides. A side with no height at either corner (a wedge's thin edge) is skipped.
         for (int i = 0; i < 4; i++)
         {
             int j = (i + 1) % 4;
-            bool tallI = HasHeight(i), tallJ = HasHeight(j);
-            if (!tallI && !tallJ) continue;
+            if (!tall[i] && !tall[j]) continue;
 
-            // Outward normal: from the footprint's center toward this side, flattened.
-            var sideMid = (Bottom(i) + Bottom(j)) * 0.5f;
+            // Outward: from the footprint's center toward this side, flattened.
+            var sideMid = (bottom[i] + bottom[j]) * 0.5f;
             var outward = (new Vector3(sideMid.X, 0f, sideMid.Z) - center).Normalized();
 
-            if (tallI && tallJ)
+            if (tall[i] && tall[j])
             {
-                AddQuad(tool, outward, Bottom(i), Bottom(j), Top(j), Top(i));
+                AddQuad(surface, outward, bottom[i], bottom[j], top[j], top[i]);
             }
             else
             {
-                AddTriangle(tool, outward, Bottom(i), Bottom(j), tallI ? Top(i) : Top(j));
+                AddTriangle(surface, outward, bottom[i], bottom[j], tall[i] ? top[i] : top[j]);
             }
         }
     }
@@ -101,14 +167,14 @@ public static class ChunkMeshBuilder
     /// tops, which need not be flat. Each triangle gets its own normal, facing the side
     /// <paramref name="facing"/> points to.
     /// </summary>
-    private static void AddQuad(SurfaceTool tool, Vector3 facing, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    private static void AddQuad(SurfaceArrays surface, Vector3 facing, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
     {
-        AddTriangle(tool, facing, a, b, c);
-        AddTriangle(tool, facing, a, c, d);
+        AddTriangle(surface, facing, a, b, c);
+        AddTriangle(surface, facing, a, c, d);
     }
 
     /// <summary>Adds a triangle wound so its front face points toward <paramref name="facing"/>.</summary>
-    private static void AddTriangle(SurfaceTool tool, Vector3 facing, Vector3 a, Vector3 b, Vector3 c)
+    private static void AddTriangle(SurfaceArrays surface, Vector3 facing, Vector3 a, Vector3 b, Vector3 c)
     {
         var cross = (b - a).Cross(c - a);
         if (cross.LengthSquared() < 1e-10f) return; // no area: nothing to draw
@@ -121,18 +187,21 @@ public static class ChunkMeshBuilder
         // normal, the triangle is counterclockwise from the front, so swap two vertices.
         if (cross.Dot(normal) > 0f) (b, c) = (c, b);
 
-        tool.SetNormal(normal);
-        tool.AddVertex(a);
-        tool.SetNormal(normal);
-        tool.AddVertex(b);
-        tool.SetNormal(normal);
-        tool.AddVertex(c);
+        surface.Vertices.Add(a);
+        surface.Vertices.Add(b);
+        surface.Vertices.Add(c);
+        surface.Normals.Add(normal);
+        surface.Normals.Add(normal);
+        surface.Normals.Add(normal);
     }
+
+    /// <summary>Only buildings vary by district; every other kind shares one material.</summary>
+    private static (BlockKind, DistrictType) MaterialKey(BlockKind kind, DistrictType district) =>
+        (kind, kind == BlockKind.Building ? district : DistrictType.Slag);
 
     private static StandardMaterial3D MaterialFor(BlockKind kind, DistrictType district)
     {
-        // Only buildings vary by district; every other kind shares one material.
-        var key = (kind, kind == BlockKind.Building ? district : DistrictType.Slag);
+        var key = MaterialKey(kind, district);
         if (Materials.TryGetValue(key, out var existing)) return existing;
 
         var material = new StandardMaterial3D
