@@ -98,8 +98,8 @@ public sealed class RoadNetwork
 {
     private const int MaxCachedEdges = 60_000;
 
-    /// <summary>Least height of a highway deck above the natural ground beneath it.</summary>
-    private const float MinHighwayClearance = 14f;
+    /// <summary>How far around a point the ground is averaged for the highway deck height.</summary>
+    private const float HighwaySmoothingRadius = 48f;
 
     private readonly WorldConfig _config;
     private readonly ulong _seed;
@@ -201,21 +201,31 @@ public sealed class RoadNetwork
             if (k > 0) along[k] = along[k - 1] + Vector2.Distance(points[k - 1], points[k]);
         }
 
-        // Each road climbs at a steady grade from one intersection's terrace level to the other's.
-        float heightA = NodeHeight(roadClass, a), heightB = NodeHeight(roadClass, b);
         var heights = new float[pieces + 1];
+        // Height is a function of position alone (one surface for streets, one for highways),
+        // so roads that cross or meet always agree on the height where they touch.
         for (int k = 0; k <= pieces; k++)
         {
-            heights[k] = heightA + (heightB - heightA) * (along[k] / along[pieces]);
-
-            // Highways ride over hills between their junctions instead of burying themselves in them.
-            if (roadClass == RoadClass.Highway)
-            {
-                heights[k] = MathF.Max(heights[k], _heightfield.Level(points[k].X, points[k].Y) + MinHighwayClearance);
-            }
+            heights[k] = roadClass == RoadClass.Highway ? HighwayHeight(points[k]) : StreetHeight(points[k]);
         }
 
         return new RoadEdge(id, roadClass, width, district, points, heights);
+    }
+
+    /// <summary>The street surface height at any point: the natural ground, before terracing.</summary>
+    public float StreetHeight(Vector2 point) => _heightfield.Height(point.X, point.Y);
+
+    /// <summary>
+    /// The highway deck height at any point: <see cref="WorldConfig.HighwayDeckHeight"/> above the
+    /// ground averaged over a wide cross, which smooths out ridges so decks climb gently.
+    /// </summary>
+    public float HighwayHeight(Vector2 point)
+    {
+        const float Spread = HighwaySmoothingRadius;
+        float sum = _heightfield.Height(point.X, point.Y)
+                    + _heightfield.Height(point.X + Spread, point.Y) + _heightfield.Height(point.X - Spread, point.Y)
+                    + _heightfield.Height(point.X, point.Y + Spread) + _heightfield.Height(point.X, point.Y - Spread);
+        return sum / 5f + _config.HighwayDeckHeight;
     }
 
     private ulong EdgeId(RoadClass roadClass, int dir, int i, int j) => Hash(_seed, Salt.RoadEdge, (long)roadClass * 4 + dir, i, j);
@@ -233,11 +243,6 @@ public sealed class RoadNetwork
         return open;
     }
 
-    private float NodeHeight(RoadClass roadClass, Vector2 node)
-    {
-        float ground = _heightfield.Level(node.X, node.Y);
-        return roadClass == RoadClass.Highway ? ground + _config.HighwayDeckHeight : ground;
-    }
 
     /// <summary>A cell's optional diagonal, from its southwest to northeast corner or southeast to northwest.</summary>
     private bool TryDiagonal(RoadClass roadClass, int i, int j, out (int I, int J) from, out (int I, int J) to)

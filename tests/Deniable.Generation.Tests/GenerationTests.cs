@@ -316,7 +316,7 @@ public static class TerrainTests
             var cell = gen.Terrain.Cell(i, j);
             if (cell.UnderRoad)
             {
-                Assert.True(cell.Top >= -0.31f, $"cell ({i}, {j}) under a road sank to {cell.Top}");
+                Assert.True(cell.Top >= -TerrainMap.VergeDrop - 1e-3f, $"cell ({i}, {j}) under a road sank to {cell.Top}");
                 continue;
             }
 
@@ -354,12 +354,153 @@ public static class TerrainTests
                 for (float t = 0f; t <= 1f; t += 0.25f)
                 {
                     var p = Vector2.Lerp(s.A, s.B, t);
-                    float road = s.YA + (s.YB - s.YA) * t;
+                    float road = gen.Roads.StreetHeight(p);
                     float ground = gen.Terrain.SurfaceAt(p.X, p.Y);
-                    Assert.True(ground <= road + 1e-3f, $"ground at {ground} rises through a {roadClass} street at {road} ({p})");
+                    Assert.True(ground <= road - 0.04f, $"ground at {ground} rises through a {roadClass} street at {road} ({p})");
                 }
             }
         }
+    }
+
+    [Test]
+    public static void CrossingStreetsMeetAtTheSameHeight()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        var area = new Rect2(-800f, -800f, 800f, 800f);
+        var locals = gen.Roads.EdgesNear(area, RoadClass.Local).SelectMany(e => e.Segments).ToList();
+        var arterials = gen.Roads.EdgesNear(area, RoadClass.Arterial).SelectMany(e => e.Segments).ToList();
+        int crossings = 0;
+        float worst = 0f;
+
+        foreach (var a in arterials)
+        foreach (var l in locals)
+        {
+            if (!a.Bounds.Overlaps(l.Bounds) || !TryCross(a, l, out float ta, out float tl)) continue;
+
+            crossings++;
+            float ha = a.YA + (a.YB - a.YA) * ta, hl = l.YA + (l.YB - l.YA) * tl;
+            worst = MathF.Max(worst, MathF.Abs(ha - hl));
+        }
+
+        Assert.True(crossings > 10, $"only {crossings} street crossings in the sample");
+        Assert.True(worst < 0.25f, $"crossing streets differ by up to {worst:F2} m where they meet");
+
+        static bool TryCross(RoadSegment p, RoadSegment q, out float tp, out float tq)
+        {
+            var r = p.B - p.A;
+            var d = q.B - q.A;
+            float denominator = r.X * d.Y - r.Y * d.X;
+            tp = tq = 0f;
+            if (MathF.Abs(denominator) < 1e-6f) return false;
+
+            var w = q.A - p.A;
+            tp = (w.X * d.Y - w.Y * d.X) / denominator;
+            tq = (w.X * r.Y - w.Y * r.X) / denominator;
+            return tp is >= 0f and <= 1f && tq is >= 0f and <= 1f;
+        }
+    }
+
+    [Test]
+    public static void OverlappingStreetSurfacesMeetFlush() => AssertOverlapsFlush(BlockKind.Road, 3, minChecks: 200);
+
+    [Test]
+    public static void OverlappingHighwayDecksMeetFlush() => AssertOverlapsFlush(BlockKind.HighwayDeck, 14, minChecks: 50);
+
+    /// <summary>
+    /// Wherever two paved tops of one kind overlap, they must be at (nearly) the same height,
+    /// or a step shows where roads cross or meet.
+    /// </summary>
+    private static void AssertOverlapsFlush(BlockKind kind, int radius, int minChecks)
+    {
+        var gen = new CityGenerator(Config, 2026);
+        var paved = new List<Block>();
+        for (int cz = -radius; cz <= radius; cz++)
+        for (int cx = -radius; cx <= radius; cx++)
+        {
+            paved.AddRange(gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind == kind && b.Rise == RampRise.PerCorner));
+        }
+
+        float worst = 0f;
+        int checks = 0;
+        for (int i = 0; i < paved.Count; i++)
+        {
+            var a = paved[i];
+            var fa = a.Footprint;
+            for (int j = i + 1; j < paved.Count; j++)
+            {
+                var b = paved[j];
+                if (!fa.Overlaps(b.Footprint)) continue;
+
+                // Sample points inside both tops.
+                for (float u = -0.8f; u <= 0.81f; u += 0.4f)
+                for (float v = -0.8f; v <= 0.81f; v += 0.4f)
+                {
+                    var p = fa.ToWorld(new Vector2(u * fa.HalfExtents.X, v * fa.HalfExtents.Y));
+                    if (!b.Footprint.Contains(p)) continue;
+
+                    checks++;
+                    worst = MathF.Max(worst, MathF.Abs(TopHeight(a, p) - TopHeight(b, p)));
+                }
+            }
+        }
+
+        Assert.True(checks > minChecks, $"only {checks} overlapping {kind} samples");
+        Assert.True(worst < 0.1f, $"overlapping {kind} surfaces differ by up to {worst:F2} m");
+    }
+
+    /// <summary>Height of a block's top at a point, on the same two-triangle split the mesh uses: (0, 1, 2) and (0, 2, 3).</summary>
+    private static float TopHeight(Block block, Vector2 point)
+    {
+        var c = block.Footprint.Corners();
+        var p3 = new Vector3[4];
+        for (int k = 0; k < 4; k++) p3[k] = new Vector3(c[k].X, block.TopAt(k), c[k].Y);
+
+        foreach (var (a, b, d) in new[] { (0, 1, 2), (0, 2, 3) })
+        {
+            if (Barycentric(point, c[a], c[b], c[d], out float wa, out float wb, out float wd))
+            {
+                return wa * p3[a].Y + wb * p3[b].Y + wd * p3[d].Y;
+            }
+        }
+
+        return float.NaN;
+
+        static bool Barycentric(Vector2 p, Vector2 a, Vector2 b, Vector2 c, out float wa, out float wb, out float wc)
+        {
+            float det = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
+            wa = ((b.Y - c.Y) * (p.X - c.X) + (c.X - b.X) * (p.Y - c.Y)) / det;
+            wb = ((c.Y - a.Y) * (p.X - c.X) + (a.X - c.X) * (p.Y - c.Y)) / det;
+            wc = 1f - wa - wb;
+            return wa >= -1e-4f && wb >= -1e-4f && wc >= -1e-4f;
+        }
+    }
+
+    [Test]
+    public static void StreetSlabsReachTheGroundBeneathThem()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        int samples = 0;
+        for (int cz = -5; cz <= 5; cz++)
+        for (int cx = -5; cx <= 5; cx++)
+        {
+            foreach (var s in gen.PlanColumn(cx, cz).Roads.Where(r => r.Class != RoadClass.Highway))
+            {
+                var direction = Vector2.Normalize(s.B - s.A);
+                var side = GeometryMath.Perpendicular(direction) * (s.Width * 0.5f + Config.StreetSetback - 0.1f);
+                foreach (float t in new[] { 0.1f, 0.5f, 0.9f })
+                foreach (var offset in new[] { side, -side, Vector2.Zero })
+                {
+                    var p = Vector2.Lerp(s.A, s.B, t) + offset;
+                    float underside = gen.Roads.StreetHeight(p) - 5f;
+                    float ground = gen.Terrain.SurfaceAt(p.X, p.Y);
+                    samples++;
+                    Assert.True(ground >= underside - 1e-3f,
+                        $"gap of {underside - ground:F2} m under a street slab at {p} (street {s.YA:F1}-{s.YB:F1}, ground {ground:F1})");
+                }
+            }
+        }
+
+        Assert.True(samples > 100, "too few street samples");
     }
 
     [Test]
@@ -455,8 +596,6 @@ public static class TerrainTests
             foreach (var r in gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind == BlockKind.Ramp))
             {
                 ramps++;
-                var c = r.Bounds.Center;
-                var (i, j) = gen.Terrain.CellAt(c.X, c.Z);
                 var (di, dj) = r.Rise switch
                 {
                     RampRise.TowardPositiveZ => (0, 1),
@@ -465,6 +604,12 @@ public static class TerrainTests
                     _ => (-1, 0),
                 };
 
+                // The upper of the ramp's two cells is the one nearer the next terrace.
+                float cell = Config.TerrainCellSize;
+                var c = r.Bounds.Center;
+                var (i, j) = gen.Terrain.CellAt(c.X + di * cell * 0.5f, c.Z + dj * cell * 0.5f);
+                var run = r.Bounds.Size;
+                Assert.True(MathF.Abs(MathF.Max(run.X, run.Z) - 2f * cell) < 1e-3f, $"ramp run is {MathF.Max(run.X, run.Z)} m, not two cells");
                 Assert.True(MathF.Abs(r.Bounds.Min.Y - gen.Terrain.Cell(i, j).Top) < 1e-3f, "ramp does not start on its cell");
                 Assert.True(MathF.Abs(r.Bounds.Max.Y - gen.Terrain.Cell(i + di, j + dj).Top) < 1e-3f, "ramp does not reach the next terrace");
             }

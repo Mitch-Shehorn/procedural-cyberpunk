@@ -25,14 +25,45 @@ public enum RampRise
     TowardPositiveZ,
     TowardNegativeX,
     TowardPositiveX,
+
+    /// <summary>Each top corner has its own height (<see cref="Block.Tops"/>): a surface draped over the ground.</summary>
+    PerCorner,
 }
 
 /// <summary>
-/// One gray-box primitive: a box (or a wedge, for ramps) turned by <see cref="Yaw"/>
-/// radians around the vertical axis through its center.
+/// One gray-box primitive turned by <see cref="Yaw"/> radians around the vertical axis
+/// through its center. Its shape depends on <see cref="Rise"/> and <see cref="Thickness"/>:
+/// <list type="bullet">
+/// <item>no rise: a box filling <see cref="Bounds"/>;</item>
+/// <item>a rise and no thickness: a wedge, flat underneath, whose top climbs from
+/// Bounds.Min.Y on one side to Bounds.Max.Y on the side named by the rise;</item>
+/// <item>a rise and a thickness: a sloped slab, whose top climbs from Min.Y + Thickness to
+/// Max.Y and whose underside runs parallel, Thickness below (highway decks).</item>
+/// <item><see cref="RampRise.PerCorner"/>: a draped slab whose four top corners sit at
+/// <see cref="Tops"/> (X, Y, Z, W in corner order) with the underside Thickness below
+/// (streets, sidewalks, junctions, all draped over the same height surface).</item>
+/// </list>
+/// The top of a non-flat block is two triangles, corners (0, 1, 2) and (0, 2, 3).
 /// </summary>
-public readonly record struct Block(Aabb Bounds, BlockKind Kind, RampRise Rise = RampRise.None, float Yaw = 0f)
+public readonly record struct Block(
+    Aabb Bounds, BlockKind Kind, RampRise Rise = RampRise.None, float Yaw = 0f, float Thickness = 0f, Vector4 Tops = default)
 {
+    /// <summary>
+    /// A slab draped over a height surface: each top corner sits at <paramref name="heightAt"/>
+    /// of that corner plus <paramref name="lift"/>, the underside <paramref name="thickness"/> below.
+    /// </summary>
+    public static Block Draped(Obb2 footprint, Func<Vector2, float> heightAt, float lift, float thickness, BlockKind kind)
+    {
+        var c = footprint.Corners();
+        var tops = new Vector4(heightAt(c[0]) + lift, heightAt(c[1]) + lift, heightAt(c[2]) + lift, heightAt(c[3]) + lift);
+        float low = MathF.Min(MathF.Min(tops.X, tops.Y), MathF.Min(tops.Z, tops.W));
+        float high = MathF.Max(MathF.Max(tops.X, tops.Y), MathF.Max(tops.Z, tops.W));
+        return FromFootprint(footprint, low - thickness, high, kind) with
+        {
+            Rise = RampRise.PerCorner, Thickness = thickness, Tops = tops,
+        };
+    }
+
     /// <summary>A block standing on an oriented footprint, from <paramref name="minY"/> to <paramref name="maxY"/>.</summary>
     public static Block FromFootprint(Obb2 footprint, float minY, float maxY, BlockKind kind)
     {
@@ -42,6 +73,35 @@ public readonly record struct Block(Aabb Bounds, BlockKind Kind, RampRise Rise =
             new Vector3(footprint.Center.X + half.X, maxY, footprint.Center.Y + half.Y));
         return new Block(bounds, kind, RampRise.None, footprint.Yaw);
     }
+
+    public bool IsSlopedSlab => Rise != RampRise.None && Thickness > 0f;
+
+    /// <summary>
+    /// Top height at a footprint corner, in the local corner order of <see cref="Obb2.Corners"/>:
+    /// (-x,-z), (+x,-z), (+x,+z), (-x,+z).
+    /// </summary>
+    public float TopAt(int corner)
+    {
+        if (Rise == RampRise.PerCorner)
+        {
+            return corner switch { 0 => Tops.X, 1 => Tops.Y, 2 => Tops.Z, _ => Tops.W };
+        }
+
+        bool high = Rise switch
+        {
+            RampRise.TowardNegativeZ => corner is 0 or 1,
+            RampRise.TowardPositiveZ => corner is 2 or 3,
+            RampRise.TowardNegativeX => corner is 0 or 3,
+            RampRise.TowardPositiveX => corner is 1 or 2,
+            _ => true,
+        };
+
+        float lowTop = IsSlopedSlab ? Bounds.Min.Y + Thickness : Bounds.Min.Y;
+        return high ? Bounds.Max.Y : lowTop;
+    }
+
+    /// <summary>Underside height at a footprint corner (same order as <see cref="TopAt"/>).</summary>
+    public float BottomAt(int corner) => IsSlopedSlab ? TopAt(corner) - Thickness : Bounds.Min.Y;
 
     /// <summary>The block's ground footprint as an oriented rectangle.</summary>
     public Obb2 Footprint
