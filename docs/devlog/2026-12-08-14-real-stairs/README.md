@@ -20,3 +20,14 @@ riser, so your feet are never more than 10 cm off the drawn steps.
 | ![](after-terrace-stairs-side-render.png) | Several terrace stairs from the side |
 | ![](after-stairwell-render.png) | A stairwell entrance beside a street |
 | ![](after-garage-ramp-render.png) | A garage's ground floor, upper floors cut away: the first ramp in plain concrete with side walls |
+
+**Follow-up:** in game, some stairs climbed onto a 4 m ledge facing the next terrace wall,
+and one ran straight through a highway pillar. Stairs now need level open ground two cells
+deep at both the top and the foot, and keep clear of every spot a highway pillar could
+stand (on the stairs, or on the ground before and after them).
+
+| Image | What it shows |
+| --- | --- |
+| ![](before-stairs-into-wall-ingame.png) | In-game before: stairs climbing straight into a wall |
+| ![](before-stairs-through-pillar-ingame.png) | In-game before: stairs through a highway pillar |
+| ![](after-stairs-clear-render.png) | Offline render after, near where a staircase used to run into a pillar: the stairs keep clear (the pillar stands on the terrace in front) |
