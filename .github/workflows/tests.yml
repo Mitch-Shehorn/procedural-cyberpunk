@@ -17,3 +17,17 @@ jobs:
 
       - name: Run generator tests
         run: dotnet run --project tests/Deniable.Generation.Tests
+
+  game-compiles:
+    # Builds the Godot project's C# scripts against the real Godot SDK (from NuGet), so script
+    # mistakes show up on the pull request rather than in the editor.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build game scripts
+        run: dotnet build game/Deniable.csproj

@@ -110,6 +110,16 @@ See README.md for setup and docs/design.md for the design direction.
   `ChunkMeshBuilder.ColorFor` (unknown kinds render magenta).
 - Enum values in `BlockKind` and salts in `DeterministicHash.Salt` are append-only.
 
+## Game shell
+
+- `Main` shows `StartMenu` (seed text, `WorldSeeds.FromText`: letters and digits, case
+  ignored), then builds a session (player, streamer, HUD, `PauseMenu`, `Reporter`) and frees
+  it on the way back. `FindSpawnPoint` starts players on level ground, downtown if possible.
+- The version comes from `application/config/version` in `project.godot` ("dev" locally);
+  `.github/workflows/release.yml` stamps the tag there and exports the Windows zip with
+  `docs/testing/READ ME FIRST.txt`. `tests.yml` also compiles the game scripts against the
+  real Godot SDK.
+
 ## Commands
 
 - Tests: `dotnet run --project tests/Deniable.Generation.Tests`

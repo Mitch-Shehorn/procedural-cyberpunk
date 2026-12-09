@@ -12,6 +12,7 @@ config_version=5
 
 config/name="Deniable"
 config/description="Procedural first-person cyberpunk city."
+config/version="dev"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 

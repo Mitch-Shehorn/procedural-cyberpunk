@@ -10,6 +10,8 @@ public partial class DebugOverlay : Label
 
     public PlayerController? Player { get; set; }
 
+    public string SeedText { get; set; } = "";
+
     public override void _Ready()
     {
         Position = new Vector2(12f, 12f);
@@ -30,12 +32,12 @@ public partial class DebugOverlay : Label
 
         Text =
             $"FPS {Engine.GetFramesPerSecond()}\n" +
-            $"Seed {Streamer.Generator.WorldSeed}\n" +
+            $"Seed {SeedText}\n" +
             $"Position {p.X:F1}, {p.Y:F1}, {p.Z:F1}\n" +
             $"Chunk {chunk}  band {chunk.Y}\n" +
             $"District {district}\n" +
             $"Chunks loaded {Streamer.LoadedCount}, columns pending {Streamer.PendingCount} ({Streamer.WorkerCount} workers)\n" +
             $"Mode {(Player.Noclip ? "noclip" : "walk")}\n" +
-            "\nWASD move  Shift sprint  Space jump/up  Ctrl down\nN noclip  Esc mouse  F3 hide";
+            "\nWASD move  Shift sprint  Space jump/up  Ctrl down\nN noclip  F3 hide  F12 report  Esc menu";
     }
 }

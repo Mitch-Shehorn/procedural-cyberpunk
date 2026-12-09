@@ -29,6 +29,7 @@ Image names say what they show:
 | 12 | 2026-12-08 | [Real-world scale](2026-12-08-12-real-world-scale/) | #13 |
 | 13 | 2026-12-08 | [Terrain cutouts and terrace ramps](2026-12-08-13-terrain-cutouts/) | #14 |
 | 14 | 2026-12-08 | [Real stairs](2026-12-08-14-real-stairs/) | #15 |
+| 15 | 2026-12-08 | [Tester demo](2026-12-08-15-tester-demo/) | #16 |
 
 To add an entry, make the next numbered folder, drop the images in with the naming above,
 add a short README, and add a row to this table.
