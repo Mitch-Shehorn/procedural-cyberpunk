@@ -17,7 +17,7 @@ public sealed partial class CityGenerator
     /// <summary>The sidewalk sits a hair below the road so the two never flicker; too small to trip on.</summary>
     private const float SidewalkDrop = 0.03f;
 
-    private const float HighwayDeckThickness = 1f;
+    private const float HighwayDeckThickness = 2f;
 
     /// <summary>Largest side of one draped tile.</summary>
     private const float MaxDrapedTile = 8f;

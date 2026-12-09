@@ -47,6 +47,11 @@ See README.md for setup and docs/design.md for the design direction.
 - Units are meters. Y is up. Ground never drops below y = 0 (the lowlands); hills rise
   to 64 m. The undercity will live at fixed depths below 0.
 - Chunk = 64 m square (X, Z); band = 32 m tall (Y). `ChunkCoord.Y` is the band index.
+- Real-world scale is the reference: a floor is 4 m, window bays 3 m (`Facade`), local
+  streets 7 to 14 m curb to curb by district, arterials 22 m, highway decks 26 m, sidewalks
+  3 m, local blocks about 72 m. The player walks at 4 m/s, sprints at 7.5, sees 60 degrees
+  vertically (about 90 across 16:9). Faster movement or a wider view makes the city look
+  like a model, so check scale with these settings before changing dimensions.
 - Terrain: `Heightfield` is the natural ground (pure noise, eased into 0..64 m by
   `SoftClamp` so it has no creases: paving cannot follow a crease); `TerrainMap` is the built
   ground of 4 m cells, each flat at a 4 m terrace level, computed a chunk-sized block at a
