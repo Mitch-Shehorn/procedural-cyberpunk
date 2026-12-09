@@ -477,9 +477,9 @@ public sealed class RoadNetwork
         switch (roadClass)
         {
             case RoadClass.Highway:
-                return (16f, 0.4f, 0.25f);
+                return (26f, 0.4f, 0.25f);
             case RoadClass.Arterial:
-                return (14f, 0.08f, 0.18f);
+                return (22f, 0.08f, 0.18f);
             default:
                 var profile = DistrictProfile.For(district);
                 return (profile.StreetWidth, profile.EdgeDropChance, profile.Curvature);

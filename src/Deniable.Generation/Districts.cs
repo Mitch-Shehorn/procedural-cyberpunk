@@ -38,7 +38,7 @@ public readonly record struct DistrictProfile
     public required float LotDepthMax { get; init; }
 
     // Parking
-    /// <summary>Chance an arterial-frontage lot holds a parking garage (a third of that on side streets, none behind).</summary>
+    /// <summary>Chance an arterial-frontage slot is laid out as a garage lot (a third of that on side streets, none behind).</summary>
     public required float GarageChance { get; init; }
     /// <summary>Chance any lot is a surface parking lot.</summary>
     public required float ParkingLotChance { get; init; }
@@ -50,35 +50,35 @@ public readonly record struct DistrictProfile
         DistrictType.Slag => new()
         {
             MinHeight = 8f, MaxHeight = 40f, TowerChance = 0.03f, TowerMaxHeight = 72f,
-            StreetWidth = 6f, NodeJitter = 0.32f, EdgeDropChance = 0.22f, DiagonalChance = 0.2f, Curvature = 0.3f,
+            StreetWidth = 7f, NodeJitter = 0.32f, EdgeDropChance = 0.22f, DiagonalChance = 0.2f, Curvature = 0.3f,
             LotWidthMin = 8f, LotWidthMax = 14f, LotDepthMin = 10f, LotDepthMax = 18f,
-            GarageChance = 0.05f, ParkingLotChance = 0.015f, GarageLevelsMin = 2, GarageLevelsMax = 3,
+            GarageChance = 0.02f, ParkingLotChance = 0.015f, GarageLevelsMin = 2, GarageLevelsMax = 3,
         },
         DistrictType.Residential => new()
         {
             MinHeight = 16f, MaxHeight = 72f, TowerChance = 0.08f, TowerMaxHeight = 120f,
-            StreetWidth = 8f, NodeJitter = 0.18f, EdgeDropChance = 0.1f, DiagonalChance = 0.08f, Curvature = 0.12f,
+            StreetWidth = 11f, NodeJitter = 0.18f, EdgeDropChance = 0.1f, DiagonalChance = 0.08f, Curvature = 0.12f,
             LotWidthMin = 12f, LotWidthMax = 20f, LotDepthMin = 14f, LotDepthMax = 22f,
             GarageChance = 0.2f, ParkingLotChance = 0.02f, GarageLevelsMin = 3, GarageLevelsMax = 4,
         },
         DistrictType.Market => new()
         {
             MinHeight = 8f, MaxHeight = 28f, TowerChance = 0.02f, TowerMaxHeight = 48f,
-            StreetWidth = 7f, NodeJitter = 0.24f, EdgeDropChance = 0.15f, DiagonalChance = 0.12f, Curvature = 0.18f,
+            StreetWidth = 9f, NodeJitter = 0.24f, EdgeDropChance = 0.15f, DiagonalChance = 0.12f, Curvature = 0.18f,
             LotWidthMin = 8f, LotWidthMax = 14f, LotDepthMin = 10f, LotDepthMax = 16f,
-            GarageChance = 0.08f, ParkingLotChance = 0.03f, GarageLevelsMin = 2, GarageLevelsMax = 3,
+            GarageChance = 0.04f, ParkingLotChance = 0.03f, GarageLevelsMin = 2, GarageLevelsMax = 3,
         },
         DistrictType.Industrial => new()
         {
             MinHeight = 10f, MaxHeight = 26f, TowerChance = 0.05f, TowerMaxHeight = 40f,
-            StreetWidth = 10f, NodeJitter = 0.12f, EdgeDropChance = 0.15f, DiagonalChance = 0.04f, Curvature = 0.06f,
+            StreetWidth = 13f, NodeJitter = 0.12f, EdgeDropChance = 0.15f, DiagonalChance = 0.04f, Curvature = 0.06f,
             LotWidthMin = 18f, LotWidthMax = 30f, LotDepthMin = 18f, LotDepthMax = 28f,
             GarageChance = 0.15f, ParkingLotChance = 0.15f, GarageLevelsMin = 2, GarageLevelsMax = 3,
         },
         DistrictType.CorpCore => new()
         {
             MinHeight = 48f, MaxHeight = 160f, TowerChance = 0.35f, TowerMaxHeight = 240f,
-            StreetWidth = 10f, NodeJitter = 0.06f, EdgeDropChance = 0.05f, DiagonalChance = 0.02f, Curvature = 0.02f,
+            StreetWidth = 14f, NodeJitter = 0.06f, EdgeDropChance = 0.05f, DiagonalChance = 0.02f, Curvature = 0.02f,
             LotWidthMin = 18f, LotWidthMax = 28f, LotDepthMin = 18f, LotDepthMax = 26f,
             GarageChance = 0.45f, ParkingLotChance = 0.02f, GarageLevelsMin = 4, GarageLevelsMax = 6,
         },

@@ -49,7 +49,8 @@ public sealed partial class CityGenerator
     private readonly BoundedCache<ulong, LotVerdict> _lotVerdicts = new(MaxCachedLotVerdicts);
     private readonly BoundedCache<(int, int), RoadsNearBlock> _roadsByBlock = new(MaxCachedLotBlocks);
 
-    private readonly record struct LotCandidate(Obb2 Footprint, ulong Id, int Rank)
+    /// <param name="GarageSlot">Laid out at garage size, for a parking garage (see <see cref="ChooseParking"/>).</param>
+    private readonly record struct LotCandidate(Obb2 Footprint, ulong Id, int Rank, bool GarageSlot = false)
     {
         /// <summary>Whether this lot wins a tie for the same ground against <paramref name="other"/>.</summary>
         public bool Outranks(LotCandidate other) => Rank > other.Rank || (Rank == other.Rank && Id > other.Id);
@@ -264,6 +265,24 @@ public sealed partial class CityGenerator
             float backGap = rng.Range(0f, 3f);                      // courtyard or back alley
             float gap = rng.Chance(0.15f) ? rng.Range(2f, 4f) : 0f; // narrow alley to the next lot
 
+            // Now and then a frontage slot is laid out big enough for a parking garage, with room
+            // for cars to turn at the ends of its ramps. Its own random stream, so the lots around
+            // it keep their sizes.
+            var garageRng = new Rng(Hash(edge.Id, Salt.Parking, side, index));
+            float garageChance = frontRank == ArterialFrontRank ? profile.GarageChance : profile.GarageChance * 0.3f;
+            bool garage = garageRng.Chance(garageChance);
+            float garageWidth = garageRng.Range(GarageLotWidthMin, GarageLotWidthMax);
+            float garageDepth = garageRng.Range(GarageLotDepthMin, GarageLotDepthMax);
+            if (garage && along + garageWidth <= edge.Length - IntersectionClearance)
+            {
+                width = garageWidth;
+                frontDepth = garageDepth;
+            }
+            else
+            {
+                garage = false;
+            }
+
             if (along + width > edge.Length - IntersectionClearance) break;
 
             var (point, tangent) = edge.Sample(along + width * 0.5f);
@@ -272,7 +291,7 @@ public sealed partial class CityGenerator
 
             if (FitLot(point, normal, yaw, width, frontStart, frontDepth) is { } front)
             {
-                candidates.Add(new LotCandidate(front, Hash(edge.Id, side, index), frontRank));
+                candidates.Add(new LotCandidate(front, Hash(edge.Id, side, index), frontRank, garage));
 
                 float backStart = frontStart + front.HalfExtents.Y * 2f + backGap;
                 if (FitLot(point, normal, yaw, width, backStart, backDepth) is { } back)

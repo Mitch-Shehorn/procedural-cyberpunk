@@ -21,7 +21,12 @@ public sealed class ChunkMesh
 }
 
 /// <summary>The triangles of one material: <see cref="Kind"/> (and for buildings, <see cref="District"/>) picks it.</summary>
-public readonly record struct ChunkSurface(BlockKind Kind, DistrictType District, Vector3[] Vertices, Vector3[] Normals);
+/// <remarks>
+/// <see cref="Uvs"/> are in meters: on walls, distance along the wall and height (negated, since
+/// texture rows run downward); tops and undersides all get one point of plain wall
+/// (<see cref="Facade.PlainWallUv"/>), so roofs show no windows. Materials scale them.
+/// </remarks>
+public readonly record struct ChunkSurface(BlockKind Kind, DistrictType District, Vector3[] Vertices, Vector3[] Normals, Vector2[] Uvs);
 
 /// <summary>
 /// Turns one chunk band of gray-box blocks into a mesh (one surface per material) plus a
@@ -63,7 +68,7 @@ public static class ChunkMeshBuilder
             if (s.Vertices.Count == 0) continue;
             s.Vertices.CopyTo(faces, at);
             at += s.Vertices.Count;
-            result.Add(new ChunkSurface(s.Kind, s.District, s.Vertices.ToArray(), s.Normals.ToArray()));
+            result.Add(new ChunkSurface(s.Kind, s.District, s.Vertices.ToArray(), s.Normals.ToArray(), s.Uvs.ToArray()));
         }
 
         return new ChunkMesh { Coord = data.Coord, Surfaces = result, CollisionFaces = faces };
@@ -82,6 +87,7 @@ public static class ChunkMeshBuilder
             arrays.Resize((int)Mesh.ArrayType.Max);
             arrays[(int)Mesh.ArrayType.Vertex] = surface.Vertices;
             arrays[(int)Mesh.ArrayType.Normal] = surface.Normals;
+            arrays[(int)Mesh.ArrayType.TexUV] = surface.Uvs;
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
             mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, MaterialFor(surface.Kind, surface.District));
         }
@@ -108,6 +114,8 @@ public static class ChunkMeshBuilder
         public List<Vector3> Vertices { get; } = new();
 
         public List<Vector3> Normals { get; } = new();
+
+        public List<Vector2> Uvs { get; } = new();
     }
 
     /// <summary>
@@ -136,10 +144,10 @@ public static class ChunkMeshBuilder
         }
 
         // Underside (sloped for draped slabs); it always faces down.
-        AddQuad(surface, Vector3.Down, bottom[0], bottom[1], bottom[2], bottom[3]);
+        AddQuad(surface, Vector3.Down, Flat, bottom[0], bottom[1], bottom[2], bottom[3]);
 
         // Top (sloped for ramps and draped slabs); it always faces up.
-        AddQuad(surface, Vector3.Up, top[0], top[1], top[2], top[3]);
+        AddQuad(surface, Vector3.Up, Flat, top[0], top[1], top[2], top[3]);
 
         // Four sides. A side with no height at either corner (a wedge's thin edge) is skipped.
         for (int i = 0; i < 4; i++)
@@ -150,14 +158,16 @@ public static class ChunkMeshBuilder
             // Outward: from the footprint's center toward this side, flattened.
             var sideMid = (bottom[i] + bottom[j]) * 0.5f;
             var outward = (new Vector3(sideMid.X, 0f, sideMid.Z) - center).Normalized();
+            var along = new Vector3(bottom[j].X - bottom[i].X, 0f, bottom[j].Z - bottom[i].Z).Normalized();
+            var wall = new UvFrame(new Vector2(along.X, along.Z), true);
 
             if (tall[i] && tall[j])
             {
-                AddQuad(surface, outward, bottom[i], bottom[j], top[j], top[i]);
+                AddQuad(surface, outward, wall, bottom[i], bottom[j], top[j], top[i]);
             }
             else
             {
-                AddTriangle(surface, outward, bottom[i], bottom[j], tall[i] ? top[i] : top[j]);
+                AddTriangle(surface, outward, wall, bottom[i], bottom[j], tall[i] ? top[i] : top[j]);
             }
         }
     }
@@ -167,14 +177,22 @@ public static class ChunkMeshBuilder
     /// tops, which need not be flat. Each triangle gets its own normal, facing the side
     /// <paramref name="facing"/> points to.
     /// </summary>
-    private static void AddQuad(SurfaceArrays surface, Vector3 facing, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    private static void AddQuad(SurfaceArrays surface, Vector3 facing, UvFrame uv, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
     {
-        AddTriangle(surface, facing, a, b, c);
-        AddTriangle(surface, facing, a, c, d);
+        AddTriangle(surface, facing, uv, a, b, c);
+        AddTriangle(surface, facing, uv, a, c, d);
     }
 
+    /// <summary>How a face is textured: walls by distance along <see cref="Along"/> and height; flat faces (roofs) by one plain point.</summary>
+    private readonly record struct UvFrame(Vector2 Along, bool Wall)
+    {
+        public Vector2 At(Vector3 p) => Wall ? new Vector2(p.X * Along.X + p.Z * Along.Y, -p.Y) : Facade.PlainWallUv;
+    }
+
+    private static readonly UvFrame Flat = new(Vector2.Zero, false);
+
     /// <summary>Adds a triangle wound so its front face points toward <paramref name="facing"/>.</summary>
-    private static void AddTriangle(SurfaceArrays surface, Vector3 facing, Vector3 a, Vector3 b, Vector3 c)
+    private static void AddTriangle(SurfaceArrays surface, Vector3 facing, UvFrame uv, Vector3 a, Vector3 b, Vector3 c)
     {
         var cross = (b - a).Cross(c - a);
         if (cross.LengthSquared() < 1e-10f) return; // no area: nothing to draw
@@ -193,6 +211,9 @@ public static class ChunkMeshBuilder
         surface.Normals.Add(normal);
         surface.Normals.Add(normal);
         surface.Normals.Add(normal);
+        surface.Uvs.Add(uv.At(a));
+        surface.Uvs.Add(uv.At(b));
+        surface.Uvs.Add(uv.At(c));
     }
 
     /// <summary>Only buildings vary by district; every other kind shares one material.</summary>
@@ -209,6 +230,8 @@ public static class ChunkMeshBuilder
             AlbedoColor = ColorFor(kind, district),
             Roughness = 0.9f,
         };
+
+        if (kind == BlockKind.Building) Facade.Apply(material);
 
         if (kind is BlockKind.Catwalk or BlockKind.Ramp or BlockKind.GarageRamp)
         {

@@ -8,10 +8,20 @@ namespace Deniable;
 /// </summary>
 public partial class PlayerController : CharacterBody3D
 {
-    [Export] public float WalkSpeed { get; set; } = 7f;
-    [Export] public float SprintSpeed { get; set; } = 14f;
+    // Real people walk at about 1.4 m/s and run at 5 to 6; games usually walk a little brisker.
+    // Faster than this, the city rushes past like a scale model.
+    [Export] public float WalkSpeed { get; set; } = 4f;
+    [Export] public float SprintSpeed { get; set; } = 7.5f;
     [Export] public float FlySpeed { get; set; } = 30f;
-    [Export] public float JumpVelocity { get; set; } = 5.5f;
+
+    /// <summary>About a 1 m jump: enough for a low wall, not a one-storey leap.</summary>
+    [Export] public float JumpVelocity { get; set; } = 4.5f;
+
+    /// <summary>
+    /// Vertical field of view in degrees. 60 is about 90 degrees across a 16:9 screen, the usual
+    /// game default; wider makes everything look small and far away.
+    /// </summary>
+    [Export] public float FieldOfView { get; set; } = 60f;
     [Export] public float MouseSensitivity { get; set; } = 0.0025f;
 
     /// <summary>Below this height the player is returned to the spawn point.</summary>
@@ -40,7 +50,7 @@ public partial class PlayerController : CharacterBody3D
         _camera = new Camera3D
         {
             Position = new Vector3(0f, 1.6f, 0f),
-            Fov = 80f,
+            Fov = FieldOfView,
             Far = 1500f,
             Current = true,
         };

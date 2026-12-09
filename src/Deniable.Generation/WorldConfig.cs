@@ -25,10 +25,10 @@ public sealed record WorldConfig
     public float DistrictRegionSize { get; init; } = 256f;
 
     /// <summary>Spacing of the local street lattice. District rules bend, break and thin it.</summary>
-    public float LocalCellSize { get; init; } = 56f;
+    public float LocalCellSize { get; init; } = 72f;
 
     /// <summary>Spacing of the arterial lattice: wide, sweeping roads that cut across districts.</summary>
-    public float ArterialCellSize { get; init; } = 224f;
+    public float ArterialCellSize { get; init; } = 288f;
 
     /// <summary>Spacing of the highway lattice: long curves above the city.</summary>
     public float HighwayCellSize { get; init; } = 768f;
@@ -73,7 +73,7 @@ public sealed record WorldConfig
     public float EntranceChance { get; init; } = 0.7f;
 
     /// <summary>Gap between a road's edge and the buildings facing it (the sidewalk).</summary>
-    public float StreetSetback { get; init; } = 2f;
+    public float StreetSetback { get; init; } = 3f;
 
     /// <summary>Wavelength and strength of the gentle bend applied to the whole street lattice.</summary>
     public float StreetWarpWavelength { get; init; } = 420f;
