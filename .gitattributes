@@ -26,3 +26,6 @@
 *.flac filter=lfs diff=lfs merge=lfs -text
 *.ttf filter=lfs diff=lfs merge=lfs -text
 *.otf filter=lfs diff=lfs merge=lfs -text
+
+# Development log screenshots are small and should open anywhere the repo does: plain Git, not LFS
+docs/devlog/**/*.png -filter binary

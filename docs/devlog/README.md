@@ -1,0 +1,30 @@
+# Development log
+
+One folder per piece of work: what we were working on, what went wrong, what fixed it,
+and the images from the time. Folder names start with the date and a running number so
+they sort in order.
+
+Image names say what they show:
+
+- `before-…`: the problem, usually an in-game screenshot
+- `during-…`: an intermediate step
+- `after-…`: the result, often an offline render or top-down map made while the
+  Godot side could not be run from the build environment
+- `…-ingame` / `…-render` / `…-map`: in-game screenshot, offline 3D render, or
+  top-down map from the generator
+
+| # | Date | Entry | PR |
+| --- | --- | --- | --- |
+| 01 | 2026-12-06 | [Project scaffold](2026-12-06-01-project-scaffold/) | #1 |
+| 02 | 2026-12-07 | [Organic road network](2026-12-07-02-organic-road-network/) | #4 |
+| 03 | 2026-12-07 | [Terraced terrain](2026-12-07-03-terraced-terrain/) | #5 |
+| 04 | 2026-12-07 | [Smooth streets](2026-12-07-04-smooth-streets/) | #6 |
+| 05 | 2026-12-07 | [Flush street crossings](2026-12-07-05-flush-street-crossings/) | #6 |
+| 06 | 2026-12-07 | [Highway junctions](2026-12-07-06-highway-junctions/) | #6 |
+| 07 | 2026-12-07 | [Street verges and undercity entrances](2026-12-07-07-street-verges-and-entrances/) | #6, #7 |
+| 08 | 2026-12-07 | [Performance refactor](2026-12-07-08-performance-refactor/) | #9 |
+| 09 | 2026-12-08 | [Flush paving](2026-12-08-09-flush-paving/) | #10 |
+| 10 | 2026-12-08 | [Street ends](2026-12-08-10-street-ends/) | #11 |
+
+To add an entry, make the next numbered folder, drop the images in with the naming above,
+add a short README, and add a row to this table.
