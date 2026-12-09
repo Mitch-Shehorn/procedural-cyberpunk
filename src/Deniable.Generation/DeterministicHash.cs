@@ -50,5 +50,6 @@ public static class DeterministicHash
         public const long LotPriority = 13;
         public const long Terrain = 14;
         public const long TerraceRamp = 15;
+        public const long Entrances = 16;
     }
 }

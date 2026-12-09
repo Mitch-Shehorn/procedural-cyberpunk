@@ -80,9 +80,12 @@ connections first, then cut into bands:
    lots compete for ground, arterial frontage beats side streets, which beat back lots.
    Each lot gets a building whose height comes from its district; on a slope it stands
    on the highest ground under it, with its foundation exposed on the downhill side.
-3. **Connectors:** catwalks and skybridges between nearby buildings, and ramps between
-   terraces in open ground
-4. Vertical access, the undercity, module fill, dressing and reachability validation come next
+3. **Connectors:** catwalks and skybridges between nearby buildings, ramps between
+   terraces in open ground, and undercity entrances (sealed for now): stairwells dug into
+   open ground beside sidewalks, and portals in terrace walls, one at the best spot in
+   each 160 m region
+4. Vertical access, the undercity itself, module fill, dressing and reachability
+   validation come next
 
 Every decision is derived from the world seed and coordinates, so any machine builds
 the same city without talking to its neighbors.

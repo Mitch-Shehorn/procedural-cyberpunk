@@ -20,7 +20,7 @@ namespace Deniable.Generation;
 /// Not thread-safe because of its caches: generate from one thread, or give each worker
 /// thread its own CityGenerator (they produce identical output).
 /// </summary>
-public sealed class CityGenerator
+public sealed partial class CityGenerator
 {
     private const int MaxCachedColumns = 512;
 
@@ -159,11 +159,20 @@ public sealed class CityGenerator
 
         var blocks = new List<Block>();
 
+        // Undercity entrances near this chunk: their pits shape the ground, and nothing else may use their cells.
+        var entrances = EntrancesNear(chunk.Expand(24f));
+        var reserved = entrances.SelectMany(e => e.ReservedCells()).ToHashSet();
+        var pits = new Dictionary<(int, int), float>();
+        foreach (var e in entrances)
+        {
+            foreach (var cell in e.PitCells()) pits[cell] = e.FloorY;
+        }
+
         // 1. Infrastructure: terraced ground, then the roads cut into it
-        AddTerrain(blocks, chunk);
+        AddTerrain(blocks, chunk, pits);
         var ownedRoads = new List<RoadSegment>();
         AddStreets(blocks, ownedRoads, chunk, streets);
-        AddHighways(blocks, ownedRoads, chunk, highways, streetIndex);
+        AddHighways(blocks, ownedRoads, chunk, highways, streetIndex, reserved);
 
         // 2. Massing
         var buildings = PlaceBuildings(chunk, streets, out var lots);
@@ -172,9 +181,10 @@ public sealed class CityGenerator
             blocks.Add(Block.FromFootprint(building.Footprint, building.BaseLow, building.Roof, BlockKind.Building));
         }
 
-        // 3. Connectors: catwalks between buildings, ramps between terraces
+        // 3. Connectors: catwalks between buildings, ramps between terraces, undercity entrances
         AddCatwalks(blocks, buildings);
-        AddTerraceRamps(blocks, chunk, lots);
+        AddTerraceRamps(blocks, chunk, lots, reserved);
+        AddEntrances(blocks, chunk, entrances);
 
         var center = chunk.Center;
         return new ColumnPlan
@@ -184,13 +194,14 @@ public sealed class CityGenerator
             District = Districts.GetDistrict(center.X, center.Y),
             Roads = ownedRoads,
             Buildings = buildings,
+            Entrances = entrances.Where(e => chunk.Contains(Terrain.CellRect(e.Cell.I, e.Cell.J).Center)).ToList(),
             Blocks = blocks,
         };
     }
 
     // ---- 1. Infrastructure ------------------------------------------------
 
-    private void AddTerrain(List<Block> blocks, Rect2 chunk)
+    private void AddTerrain(List<Block> blocks, Rect2 chunk, Dictionary<(int, int), float> pits)
     {
         var (i0, j0) = Terrain.CellAt(chunk.MinX, chunk.MinZ);
         int perChunk = (int)(Config.ChunkSize / Config.TerrainCellSize);
@@ -200,6 +211,13 @@ public sealed class CityGenerator
         {
             var cell = Terrain.Cell(i, j);
             var rect = Terrain.CellRect(i, j);
+            if (pits.TryGetValue((i, j), out float pitFloor))
+            {
+                // Dug out for a stairwell.
+                blocks.Add(new Block(Aabb.FromRect(rect, Config.TerrainBottom, pitFloor), BlockKind.Ground));
+                continue;
+            }
+
             if (!cell.UnderRoad)
             {
                 blocks.Add(new Block(Aabb.FromRect(rect, Config.TerrainBottom, cell.Top), BlockKind.Ground));
@@ -310,7 +328,7 @@ public sealed class CityGenerator
     }
 
     private void AddHighways(List<Block> blocks, List<RoadSegment> owned, Rect2 chunk, List<RoadEdge> highways,
-        SegmentIndex streets)
+        SegmentIndex streets, HashSet<(int, int)> reserved)
     {
         // Decks are draped over the highway height surface like streets over theirs, so decks
         // meeting at a junction overlap flush.
@@ -333,7 +351,7 @@ public sealed class CityGenerator
                 var foot = segment.Midpoint;
                 bool inStreet = streets.Near(Rect2.Around(foot, foot, 12f))
                     .Any(s => GeometryMath.DistanceToSegment(foot, s.A, s.B) < s.Width * 0.5f + 2f);
-                if (inStreet) continue;
+                if (inStreet || reserved.Contains(Terrain.CellAt(foot.X, foot.Y))) continue;
 
                 var pillar = new Obb2(foot, new Vector2(1f, 1f), MathF.Atan2(segment.B.Y - segment.A.Y, segment.B.X - segment.A.X));
                 float underside = deckHeight(foot) - HighwayDeckThickness;
@@ -610,7 +628,7 @@ public sealed class CityGenerator
     /// the cell behind it too so the slope stays walkable (two cells of run per terrace step). Lot candidates,
     /// not surviving buildings, decide what is open, so neighboring columns agree.
     /// </summary>
-    private void AddTerraceRamps(List<Block> blocks, Rect2 chunk, List<LotCandidate> lots)
+    private void AddTerraceRamps(List<Block> blocks, Rect2 chunk, List<LotCandidate> lots, HashSet<(int, int)> reserved)
     {
         var lotIndex = new SpatialIndex(lots.Select(l => l.Footprint.Bounds()));
         var (i0, j0) = Terrain.CellAt(chunk.MinX, chunk.MinZ);
@@ -625,7 +643,7 @@ public sealed class CityGenerator
         for (int i = i0; i < i0 + perChunk; i++)
         {
             var cell = Terrain.Cell(i, j);
-            if (cell.UnderRoad || !IsOpen(i, j)) continue;
+            if (cell.UnderRoad || reserved.Contains((i, j)) || !IsOpen(i, j)) continue;
             if (!new Rng(Hash(WorldSeed, Salt.TerraceRamp, i, j)).Chance(0.75f)) continue;
 
             foreach (var (di, dj, rise) in neighbors)
@@ -636,6 +654,7 @@ public sealed class CityGenerator
                 if (next.UnderRoad || MathF.Abs(next.Top - (cell.Top + Config.TerraceStep)) > 0.01f) continue;
                 if (behind.UnderRoad || MathF.Abs(behind.Top - cell.Top) > 0.01f) continue;
                 if (!IsOpen(i + di, j + dj) || !IsOpen(i - di, j - dj)) continue;
+                if (reserved.Contains((i + di, j + dj)) || reserved.Contains((i - di, j - dj))) continue;
 
                 var here = Terrain.CellRect(i, j);
                 var back = Terrain.CellRect(i - di, j - dj);

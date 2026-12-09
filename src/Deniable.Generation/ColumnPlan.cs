@@ -23,6 +23,7 @@ public sealed class ColumnPlan
     public required DistrictType District { get; init; }
     public required IReadOnlyList<RoadSegment> Roads { get; init; }
     public required IReadOnlyList<BuildingMass> Buildings { get; init; }
+    public required IReadOnlyList<Entrance> Entrances { get; init; }
     public required IReadOnlyList<Block> Blocks { get; init; }
 }
 

@@ -148,6 +148,13 @@ public static class ChunkMeshBuilder
             material.Emission = material.AlbedoColor;
             material.EmissionEnergyMultiplier = 0.4f;
         }
+        else if (kind is BlockKind.EntranceSign or BlockKind.EntranceDoor)
+        {
+            // Undercity entrances are marked by a neon sign and a faintly lit sealed door.
+            material.EmissionEnabled = true;
+            material.Emission = material.AlbedoColor;
+            material.EmissionEnergyMultiplier = kind == BlockKind.EntranceSign ? 2.5f : 0.35f;
+        }
 
         Materials[key] = material;
         return material;
@@ -164,6 +171,11 @@ public static class ChunkMeshBuilder
         BlockKind.Earth => new Color(0.18f, 0.15f, 0.13f),
         BlockKind.TunnelFloor => new Color(0.22f, 0.22f, 0.25f),
         BlockKind.Ramp => new Color(0.90f, 0.60f, 0.15f),
+        BlockKind.EntranceDoor => new Color(0.08f, 0.10f, 0.14f),
+        BlockKind.EntranceFrame => new Color(0.42f, 0.42f, 0.46f),
+        BlockKind.EntranceSign => new Color(0.95f, 0.15f, 0.55f),
+        BlockKind.EntranceStairs => new Color(0.36f, 0.36f, 0.40f),
+        BlockKind.Railing => new Color(0.55f, 0.58f, 0.62f),
         BlockKind.Building => district switch
         {
             DistrictType.Slag => new Color(0.45f, 0.38f, 0.33f),
