@@ -1050,3 +1050,75 @@ public static class ParkingTests
         Assert.True(checkedGarages >= 3, $"only {checkedGarages} garages to check");
     }
 }
+
+public static class TerrainCleanupTests
+{
+    [Test]
+    public static void NoSquarePitsOrTrenchesBesideStreets()
+    {
+        // A ground cell lower than the cells on both sides of it, with paving on one of those
+        // sides, was a square cutout beside the street. Those are paved over now.
+        var gen = new CityGenerator(WorldConfig.Default, 1337);
+        var t = gen.Terrain;
+        for (int j = -96; j < 96; j++)
+        for (int i = -96; i < 96; i++)
+        {
+            var c = t.Cell(i, j);
+            if (c.UnderRoad) continue;
+
+            foreach (var ((ai, aj), (bi, bj)) in new[] { ((1, 0), (-1, 0)), ((0, 1), (0, -1)) })
+            {
+                var a = t.Cell(i + ai, j + aj);
+                var b = t.Cell(i + bi, j + bj);
+                bool trench = a.Top > c.Top + 0.5f && b.Top > c.Top + 0.5f;
+                Assert.True(!trench || !(a.UnderRoad || b.UnderRoad), $"cell ({i}, {j}) is a {MathF.Min(a.Top, b.Top) - c.Top:F1} m trench beside a street");
+            }
+        }
+    }
+
+    [Test]
+    public static void TerraceRampsSitOnStraightWallsAndKeepApart()
+    {
+        var gen = new CityGenerator(WorldConfig.Default, 7);
+        var config = WorldConfig.Default;
+        var ramps = new List<(int I, int J, int Di, int Dj)>();
+        for (int cz = -6; cz < 6; cz++)
+        for (int cx = -6; cx < 6; cx++)
+        {
+            foreach (var b in gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind == BlockKind.Ramp))
+            {
+                var (di, dj) = b.Rise switch
+                {
+                    RampRise.TowardPositiveX => (1, 0),
+                    RampRise.TowardNegativeX => (-1, 0),
+                    RampRise.TowardPositiveZ => (0, 1),
+                    _ => (0, -1),
+                };
+
+                // The foot cell is the run's cell nearest the wall it climbs.
+                var top = new System.Numerics.Vector2(b.Bounds.Center.X, b.Bounds.Center.Z) + new System.Numerics.Vector2(di, dj) * (config.TerrainCellSize * 0.5f);
+                var (i, j) = gen.Terrain.CellAt(top.X, top.Y);
+                ramps.Add((i, j, di, dj));
+
+                foreach (int side in new[] { -1, 1 })
+                {
+                    int si = i + dj * side, sj = j + di * side;
+                    var foot = gen.Terrain.Cell(si, sj);
+                    var wall = gen.Terrain.Cell(si + di, sj + dj);
+                    Assert.True(!foot.UnderRoad && !wall.UnderRoad && MathF.Abs(wall.Top - foot.Top - config.TerraceStep) < 0.01f,
+                        $"the ramp at ({i}, {j}) is not in the middle of a straight terrace wall");
+                }
+            }
+        }
+
+        Assert.True(ramps.Count >= 10, $"only {ramps.Count} terrace ramps in 0.6 km² of seed 7");
+        foreach (var a in ramps)
+        foreach (var b in ramps)
+        {
+            if (a == b || (a.Di, a.Dj) != (b.Di, b.Dj)) continue;
+            bool sameWallRow = a.Di == 0 ? a.J == b.J : a.I == b.I;
+            int apart = a.Di == 0 ? Math.Abs(a.I - b.I) : Math.Abs(a.J - b.J);
+            Assert.True(!sameWallRow || apart > 5, $"terrace ramps at ({a.I}, {a.J}) and ({b.I}, {b.J}) crowd the same wall");
+        }
+    }
+}

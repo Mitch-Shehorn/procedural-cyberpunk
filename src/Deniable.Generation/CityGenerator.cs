@@ -131,7 +131,8 @@ public sealed partial class CityGenerator
         var blocks = new List<Block>();
 
         // Undercity entrances near this chunk: their pits shape the ground, and nothing else may use their cells.
-        var entrances = EntrancesNear(chunk.Expand(24f));
+        // (48 m out: terrace ramps compare spots up to 24 m along a wall, and an entrance reserves cells up to 24 m from its anchor.)
+        var entrances = EntrancesNear(chunk.Expand(48f));
         var reserved = entrances.SelectMany(e => e.ReservedCells()).ToHashSet();
         var pits = new Dictionary<(int, int), float>();
         foreach (var e in entrances)
