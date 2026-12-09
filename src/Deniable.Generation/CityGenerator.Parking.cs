@@ -1,0 +1,235 @@
+using System.Numerics;
+using static Deniable.Generation.DeterministicHash;
+
+namespace Deniable.Generation;
+
+// Stage 2, massing (continued): some surviving lots become parking instead of a building.
+// Surface lots are paved with painted bays. Garages are open-sided decks joined by ramps that
+// switch back from side to side, so the roof deck can be reached on foot from the street.
+//
+// Garage layout, in the frame of its long axis (X) and short axis (Z), seen from above:
+//
+//     +Z  | pillars and parapet along the edge                         |
+//         | ramp up from even decks, climbing +X  ->                   |
+//         |        middle: bays and walkway                            |
+//         |                  <- ramp up from odd decks, climbing -X    |
+//     -Z  | pillars and parapet along the edge                         |
+//
+// Each deck has a hole over the ramp arriving from below, railed on its open sides.
+public sealed partial class CityGenerator
+{
+    private const float GarageRampRun = 12f;      // 3.2 m up over 12 m: about 15 degrees
+    private const float GarageRampWidth = 3.5f;
+    private const float GarageEdge = 0.6f;        // band along the long sides for pillars and parapets
+    private const float GarageApproach = 2f;      // deck before the foot of a ramp
+    private const float GarageLanding = 3f;       // deck past the top of a ramp
+    private const float GarageMiddle = 3f;        // walkway between the two ramps, at least
+    private const float GarageDeckThickness = 0.3f;
+    private const float GaragePillarSize = 0.6f;
+    private const float GaragePillarSpacing = 8f;
+    private const float ParapetHeight = 1.05f;
+    private const float ParapetThickness = 0.25f;
+    private const float RailingThickness = 0.1f;
+
+    /// <summary>Parking stands at most this far above the paving it covers (more, and the lot gets a building).</summary>
+    private const float MaxParkingStep = 0.1f;
+
+    private const float BayWidth = 2.6f;
+    private const float BayDepth = 5f;
+    private const float BayAisle = 5f;
+    private const float BayLineWidth = 0.12f;
+
+    /// <summary>
+    /// Whether this lot becomes parking, and what kind. Lots on level ground or across one terrace
+    /// step qualify (on a step, parking stands on the upper level, entered on the level from there,
+    /// with a foundation below); garages need room for their ramps and stand mostly on arterials.
+    /// Decided from the lot alone.
+    /// </summary>
+    private ParkingSite? ChooseParking(LotCandidate lot, Obb2 footprint, float baseLow, float baseHigh)
+    {
+        if (baseHigh - baseLow > Config.TerraceStep + 0.01f) return null;
+
+        // Sidewalk and verge paving under the lot's street edge slopes with the street and can
+        // rise above the ground's recorded level; the deck must clear it, by no more than a small step.
+        if (Terrain.StreetSurfaceMaxUnder(footprint) is { } paved)
+        {
+            float clear = paved - SidewalkDrop - ParkingSite.DeckLift;
+            if (clear > baseHigh + MaxParkingStep) return null;
+            baseHigh = MathF.Max(baseHigh, clear);
+        }
+
+        var profile = Districts.GetProfile(footprint.Center.X, footprint.Center.Y);
+        var rng = new Rng(Hash(lot.Id, Salt.Parking));
+        float garageChance = lot.Rank switch
+        {
+            ArterialFrontRank => profile.GarageChance,
+            StreetFrontRank => profile.GarageChance * 0.3f,
+            _ => 0f,
+        };
+
+        float roll = rng.NextFloat();
+        int levels = rng.Range(profile.GarageLevelsMin, profile.GarageLevelsMax + 1);
+        if (roll < garageChance && GarageFrame(footprint) is { } frame)
+        {
+            float room = Config.BandTop(Config.MaxBand) - baseHigh - ParapetHeight - 1f;
+            levels = Math.Min(levels, (int)(room / ParkingSite.LevelHeight));
+            if (levels >= 1) return new ParkingSite(frame, lot.Id, ParkingKind.Garage, baseHigh, levels, baseLow);
+        }
+
+        // A lot meant for a garage that has no room for one is paved instead, if a row of bays fits.
+        bool baysFit = MathF.Min(footprint.HalfExtents.X, footprint.HalfExtents.Y) * 2f >= BayDepth + BayAisle + 1f;
+        return roll < garageChance + profile.ParkingLotChance && baysFit
+            ? new ParkingSite(footprint, lot.Id, ParkingKind.SurfaceLot, baseHigh, 0, baseLow)
+            : null;
+    }
+
+    /// <summary>The footprint turned so X runs along its long side, if a garage's ramps fit in it.</summary>
+    private static Obb2? GarageFrame(Obb2 footprint)
+    {
+        var half = footprint.HalfExtents;
+        var frame = half.X >= half.Y ? footprint : new Obb2(footprint.Center, new Vector2(half.Y, half.X), footprint.Yaw + MathF.PI * 0.5f);
+        bool longEnough = frame.HalfExtents.X * 2f >= GarageApproach + GarageRampRun + GarageLanding;
+        bool wideEnough = frame.HalfExtents.Y * 2f >= 2f * (GarageEdge + GarageRampWidth) + GarageMiddle;
+        return longEnough && wideEnough ? frame : null;
+    }
+
+    private static void AddParking(List<Block> blocks, IEnumerable<ParkingSite> sites)
+    {
+        foreach (var site in sites)
+        {
+            if (site.Kind == ParkingKind.SurfaceLot) AddSurfaceLot(blocks, site);
+            else AddGarage(blocks, site);
+        }
+    }
+
+    private static void AddSurfaceLot(List<Block> blocks, ParkingSite site)
+    {
+        var f = site.Footprint;
+        float top = site.Base + ParkingSite.DeckLift;
+        blocks.Add(Block.FromFootprint(f, MathF.Min(site.Foundation, site.Base - 0.05f), top, BlockKind.ParkingLot));
+
+        var half = f.HalfExtents;
+        AddBays(blocks, f, -half.X + 0.5f, half.X - 0.5f, -half.Y + 0.5f, half.Y - 0.5f, top);
+    }
+
+    private static void AddGarage(List<Block> blocks, ParkingSite site)
+    {
+        var f = site.Footprint;
+        float L = f.HalfExtents.X, W = f.HalfExtents.Y;
+
+        // Ground deck, flush with the ground around it.
+        blocks.Add(Block.FromFootprint(f, MathF.Min(site.Foundation, site.Base - GarageDeckThickness), site.DeckTop(0), BlockKind.GarageDeck));
+
+        for (int k = 0; k < site.Levels; k++)
+        {
+            var (x0, x1, z0, z1, climbsPlusX) = RampSpan(k, L, W);
+            float low = site.DeckTop(k), high = site.DeckTop(k + 1);
+
+            // The ramp from deck k to deck k + 1.
+            blocks.Add(Block.FromFootprint(Local(f, x0, x1, z0, z1), low, high, BlockKind.GarageRamp) with
+            {
+                Rise = climbsPlusX ? RampRise.TowardPositiveX : RampRise.TowardNegativeX,
+            });
+
+            // Deck k + 1, with a hole where this ramp arrives through it.
+            float top = high, bottom = high - GarageDeckThickness;
+            AddSlab(blocks, f, -L, x0, -W, W, bottom, top, BlockKind.GarageDeck);
+            AddSlab(blocks, f, x1, L, -W, W, bottom, top, BlockKind.GarageDeck);
+            AddSlab(blocks, f, x0, x1, -W, z0, bottom, top, BlockKind.GarageDeck);
+            AddSlab(blocks, f, x0, x1, z1, W, bottom, top, BlockKind.GarageDeck);
+
+            // Railings along the hole's inner side and across its low end (the top end is open: that is the way off the ramp).
+            float rail = top + ParapetHeight;
+            bool holeOnPlusZ = z1 > 0f;
+            if (holeOnPlusZ) AddSlab(blocks, f, x0, x1, z0 - RailingThickness, z0, top, rail, BlockKind.Railing);
+            else AddSlab(blocks, f, x0, x1, z1, z1 + RailingThickness, top, rail, BlockKind.Railing);
+            if (climbsPlusX) AddSlab(blocks, f, x0 - RailingThickness, x0, z0, z1, top, rail, BlockKind.Railing);
+            else AddSlab(blocks, f, x1, x1 + RailingThickness, z0, z1, top, rail, BlockKind.Railing);
+
+            // Parapet around the deck's edge.
+            AddSlab(blocks, f, -L, L, W - ParapetThickness, W, top, rail, BlockKind.GarageWall);
+            AddSlab(blocks, f, -L, L, -W, -W + ParapetThickness, top, rail, BlockKind.GarageWall);
+            AddSlab(blocks, f, -L, -L + ParapetThickness, -W + ParapetThickness, W - ParapetThickness, top, rail, BlockKind.GarageWall);
+            AddSlab(blocks, f, L - ParapetThickness, L, -W + ParapetThickness, W - ParapetThickness, top, rail, BlockKind.GarageWall);
+        }
+
+        // Bays on every deck, in the middle between the two ramp lanes.
+        float middle = W - GarageEdge - GarageRampWidth - 0.3f;
+        for (int level = 0; level <= site.Levels; level++)
+        {
+            AddBays(blocks, f, -L + GarageApproach, L - GarageApproach, -middle, middle, site.DeckTop(level));
+        }
+
+        // Pillars along the long sides and across the ends, holding up every deck to the roof.
+        float pillarTop = site.DeckTop(site.Levels) - GarageDeckThickness;
+        float p = GaragePillarSize * 0.5f;
+        int alongX = Math.Max(1, (int)MathF.Ceiling((2f * L - GaragePillarSize) / GaragePillarSpacing));
+        for (int i = 0; i <= alongX; i++)
+        {
+            float x = -L + p + i * (2f * L - GaragePillarSize) / alongX;
+            AddSlab(blocks, f, x - p, x + p, W - GaragePillarSize, W, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
+            AddSlab(blocks, f, x - p, x + p, -W, -W + GaragePillarSize, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
+        }
+
+        int alongZ = Math.Max(1, (int)MathF.Ceiling((2f * W - GaragePillarSize) / GaragePillarSpacing));
+        for (int i = 1; i < alongZ; i++)
+        {
+            float z = -W + p + i * (2f * W - GaragePillarSize) / alongZ;
+            AddSlab(blocks, f, L - GaragePillarSize, L, z - p, z + p, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
+            AddSlab(blocks, f, -L, -L + GaragePillarSize, z - p, z + p, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
+        }
+    }
+
+    /// <summary>
+    /// Where the ramp up from deck <paramref name="level"/> runs, in the garage's frame: even decks
+    /// climb +X along the +Z side, odd decks climb -X along the -Z side.
+    /// </summary>
+    internal static (float X0, float X1, float Z0, float Z1, bool ClimbsPlusX) RampSpan(int level, float halfLength, float halfWidth)
+    {
+        float L = halfLength, W = halfWidth;
+        return level % 2 == 0
+            ? (-L + GarageApproach, -L + GarageApproach + GarageRampRun, W - GarageEdge - GarageRampWidth, W - GarageEdge, true)
+            : (L - GarageApproach - GarageRampRun, L - GarageApproach, -W + GarageEdge, -W + GarageEdge + GarageRampWidth, false);
+    }
+
+    /// <summary>
+    /// Painted bays in the local rectangle [x0, x1] × [z0, z1]: two rows facing an aisle if it is
+    /// deep enough, else one row along its far side, else none.
+    /// </summary>
+    private static void AddBays(List<Block> blocks, Obb2 frame, float x0, float x1, float z0, float z1, float top)
+    {
+        float depth = z1 - z0;
+        var rows = new List<(float From, float To)>();
+        if (depth >= 2f * BayDepth + BayAisle)
+        {
+            rows.Add((z0, z0 + BayDepth));
+            rows.Add((z1 - BayDepth, z1));
+        }
+        else if (depth >= BayDepth + BayAisle)
+        {
+            rows.Add((z1 - BayDepth, z1));
+        }
+
+        int bays = (int)((x1 - x0) / BayWidth);
+        if (bays < 1) return;
+
+        float start = (x0 + x1 - bays * BayWidth) * 0.5f;
+        foreach (var (from, to) in rows)
+        for (int i = 0; i <= bays; i++)
+        {
+            float x = start + i * BayWidth;
+            AddSlab(blocks, frame, x - BayLineWidth * 0.5f, x + BayLineWidth * 0.5f, from, to, top - 0.005f, top + 0.01f,
+                BlockKind.ParkingMarking);
+        }
+    }
+
+    /// <summary>A box over the local rectangle [x0, x1] × [z0, z1] of <paramref name="frame"/>; skipped if it has no area.</summary>
+    private static void AddSlab(List<Block> blocks, Obb2 frame, float x0, float x1, float z0, float z1, float bottom, float top, BlockKind kind)
+    {
+        if (x1 - x0 < 0.01f || z1 - z0 < 0.01f) return;
+        blocks.Add(Block.FromFootprint(Local(frame, x0, x1, z0, z1), bottom, top, kind));
+    }
+
+    private static Obb2 Local(Obb2 frame, float x0, float x1, float z0, float z1) =>
+        new(frame.ToWorld(new Vector2((x0 + x1) * 0.5f, (z0 + z1) * 0.5f)), new Vector2((x1 - x0) * 0.5f, (z1 - z0) * 0.5f), frame.Yaw);
+}

@@ -5,7 +5,8 @@ namespace Deniable.Generation;
 /// <summary>
 /// Builds the city one chunk column at a time, connections first:
 ///   1. Infrastructure: terraced ground, streets and highways (CityGenerator.Infrastructure.cs)
-///   2. Massing: lots along every street frontage, one building per surviving lot (CityGenerator.Lots.cs)
+///   2. Massing: lots along every street frontage, one building per surviving lot (CityGenerator.Lots.cs),
+///      or parking: surface lots and walkable garages (CityGenerator.Parking.cs)
 ///   3. Connectors: catwalks, terrace ramps (CityGenerator.Connectors.cs) and undercity entrances (Entrances.cs)
 ///   4. Module fill (not yet): swap boxes for modular-kit pieces
 ///   5. Dressing (not yet): props, signs, lights
@@ -145,14 +146,17 @@ public sealed partial class CityGenerator
         AddHighways(blocks, ownedRoads, chunk, highways, streets, reserved);
 
         // 2. Massing
-        var buildings = PlaceBuildings(cx, cz);
+        var parking = new List<ParkingSite>();
+        var buildings = PlaceBuildings(cx, cz, parking);
         foreach (var building in buildings)
         {
             blocks.Add(Block.FromFootprint(building.Footprint, building.BaseLow, building.Roof, BlockKind.Building));
         }
 
-        // 3. Connectors: catwalks between buildings, ramps between terraces, undercity entrances
-        AddCatwalks(blocks, buildings);
+        AddParking(blocks, parking);
+
+        // 3. Connectors: catwalks between buildings (never through a garage), ramps between terraces, undercity entrances
+        AddCatwalks(blocks, buildings, parking);
         AddTerraceRamps(blocks, chunk, reserved);
         AddEntrances(blocks, chunk, entrances);
 
@@ -164,6 +168,7 @@ public sealed partial class CityGenerator
             District = Districts.GetDistrict(center.X, center.Y),
             Roads = ownedRoads,
             Buildings = buildings,
+            Parking = parking,
             Entrances = entrances.Where(e => chunk.Contains(Terrain.CellRect(e.Cell.I, e.Cell.J).Center)).ToList(),
             Blocks = blocks,
         };

@@ -13,7 +13,7 @@ public sealed partial class CityGenerator
         (0, -1, RampRise.TowardNegativeZ), (-1, 0, RampRise.TowardNegativeX),
     };
 
-    private void AddCatwalks(List<Block> blocks, List<BuildingMass> buildings)
+    private void AddCatwalks(List<Block> blocks, List<BuildingMass> buildings, List<ParkingSite> parking)
     {
         const float minGap = 3f, maxGap = 14f, maxCenterDistance = 48f;
 
@@ -69,6 +69,11 @@ public sealed partial class CityGenerator
             foreach (var o in buildings)
             {
                 if (o.Id != idA && o.Id != idB && o.Footprint.IntersectsSegment(start, end, 1f)) return true;
+            }
+
+            foreach (var site in parking)
+            {
+                if (site.Kind == ParkingKind.Garage && site.Footprint.IntersectsSegment(start, end, 1f)) return true;
             }
 
             return false;

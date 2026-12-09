@@ -214,6 +214,34 @@ public sealed class TerrainMap
         if (low == float.MaxValue) low = high = SurfaceAt(footprint.Center.X, footprint.Center.Y);
         return (low, high);
     }
+
+    /// <summary>
+    /// The highest point of the street surface over any street cell (paved verge) under the
+    /// footprint, or null if none: paving there rises toward this, above the cell's recorded top.
+    /// </summary>
+    public float? StreetSurfaceMaxUnder(Obb2 footprint)
+    {
+        var bounds = footprint.Bounds();
+        var (i0, j0) = CellAt(bounds.MinX, bounds.MinZ);
+        var (i1, j1) = CellAt(bounds.MaxX, bounds.MaxZ);
+        float? high = null;
+
+        for (int j = j0; j <= j1; j++)
+        for (int i = i0; i <= i1; i++)
+        {
+            var rect = CellRect(i, j);
+            var cellBox = new Obb2(rect.Center, new Vector2(CellSize * 0.5f), 0f);
+            if (!Cell(i, j).UnderRoad || !cellBox.Overlaps(footprint, tolerance: 0f)) continue;
+
+            foreach (var corner in cellBox.Corners())
+            {
+                float h = _roads.StreetHeight(corner);
+                if (high is null || h > high) high = h;
+            }
+        }
+
+        return high;
+    }
 }
 
 /// <summary>One terrain cell: flat at <see cref="Top"/>; <see cref="UnderRoad"/> if a street was cut through it.</summary>

@@ -20,6 +20,12 @@ public enum BlockKind
     EntranceSign,
     EntranceStairs,
     Railing,
+    GarageDeck,
+    GaragePillar,
+    GarageWall,
+    ParkingLot,
+    ParkingMarking,
+    GarageRamp,
 }
 
 /// <summary>Which way a ramp climbs. A ramp is a wedge inside its bounding box.</summary>
