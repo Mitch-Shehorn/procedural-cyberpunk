@@ -58,17 +58,29 @@ public static class ChunkMeshBuilder
             AddPrism(surface, block);
         }
 
+        // Stair slopes are walked on but not drawn; the steps drawn over them are not collided with.
         int total = 0;
-        foreach (var s in surfaces) total += s.Vertices.Count;
+        foreach (var s in surfaces)
+        {
+            if (!IsDrawnOnly(s.Kind)) total += s.Vertices.Count;
+        }
+
         var faces = new Vector3[total];
         int at = 0;
         var result = new List<ChunkSurface>(surfaces.Count);
         foreach (var s in surfaces)
         {
             if (s.Vertices.Count == 0) continue;
-            s.Vertices.CopyTo(faces, at);
-            at += s.Vertices.Count;
-            result.Add(new ChunkSurface(s.Kind, s.District, s.Vertices.ToArray(), s.Normals.ToArray(), s.Uvs.ToArray()));
+            if (!IsDrawnOnly(s.Kind))
+            {
+                s.Vertices.CopyTo(faces, at);
+                at += s.Vertices.Count;
+            }
+
+            if (!IsSolidOnly(s.Kind))
+            {
+                result.Add(new ChunkSurface(s.Kind, s.District, s.Vertices.ToArray(), s.Normals.ToArray(), s.Uvs.ToArray()));
+            }
         }
 
         return new ChunkMesh { Coord = data.Coord, Surfaces = result, CollisionFaces = faces };
@@ -216,6 +228,12 @@ public static class ChunkMeshBuilder
         surface.Uvs.Add(uv.At(c));
     }
 
+    /// <summary>Solid but not drawn: the smooth slopes people walk on up a staircase.</summary>
+    private static bool IsSolidOnly(BlockKind kind) => kind is BlockKind.Ramp or BlockKind.EntranceStairs;
+
+    /// <summary>Drawn but not solid: the steps over a staircase's slope.</summary>
+    private static bool IsDrawnOnly(BlockKind kind) => kind is BlockKind.Stairs;
+
     /// <summary>Only buildings vary by district; every other kind shares one material.</summary>
     private static (BlockKind, DistrictType) MaterialKey(BlockKind kind, DistrictType district) =>
         (kind, kind == BlockKind.Building ? district : DistrictType.Slag);
@@ -233,9 +251,9 @@ public static class ChunkMeshBuilder
 
         if (kind == BlockKind.Building) Facade.Apply(material);
 
-        if (kind is BlockKind.Catwalk or BlockKind.Ramp or BlockKind.GarageRamp)
+        if (kind is BlockKind.Catwalk)
         {
-            // Connections glow faintly so routes between levels read at a glance.
+            // Catwalks glow faintly so routes between buildings read at a glance.
             material.EmissionEnabled = true;
             material.Emission = material.AlbedoColor;
             material.EmissionEnergyMultiplier = 0.4f;
@@ -269,7 +287,9 @@ public static class ChunkMeshBuilder
         BlockKind.EntranceStairs => new Color(0.36f, 0.36f, 0.40f),
         BlockKind.Railing => new Color(0.55f, 0.58f, 0.62f),
         BlockKind.GarageDeck => new Color(0.40f, 0.40f, 0.42f),
-        BlockKind.GarageRamp => new Color(0.90f, 0.60f, 0.15f),
+        BlockKind.GarageRamp => new Color(0.42f, 0.42f, 0.44f),
+        BlockKind.Stairs => new Color(0.46f, 0.46f, 0.49f),
+        BlockKind.StairWall => new Color(0.36f, 0.36f, 0.39f),
         BlockKind.GaragePillar => new Color(0.33f, 0.33f, 0.35f),
         BlockKind.GarageWall => new Color(0.46f, 0.46f, 0.48f),
         BlockKind.ParkingLot => new Color(0.17f, 0.17f, 0.19f),
