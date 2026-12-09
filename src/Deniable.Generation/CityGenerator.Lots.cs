@@ -75,11 +75,11 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>
-    /// One building on every lot owned by this column that survives the conflict rule:
+    /// One building (or parking, see <see cref="ChooseParking"/>) on every lot owned by this column that survives the conflict rule:
     /// lots on both sides of every street, in a frontage row and a back row, compete for
     /// the ground where they overlap (see <see cref="Survives"/>).
     /// </summary>
-    private List<BuildingMass> PlaceBuildings(int cx, int cz)
+    private List<BuildingMass> PlaceBuildings(int cx, int cz, List<ParkingSite> parking)
     {
         var chunk = Config.ChunkRect(cx, cz);
         var buildings = new List<BuildingMass>();
@@ -91,6 +91,14 @@ public sealed partial class CityGenerator
         {
             if (!Survives(lot, ConflictRounds)) continue;
 
+            var footprint = lot.Footprint.Shrink(BuildingInset);
+            var (baseLow, baseHigh) = Terrain.RangeUnder(footprint);
+            if (ChooseParking(lot, footprint, baseLow, baseHigh) is { } site)
+            {
+                parking.Add(site);
+                continue;
+            }
+
             var rng = new Rng(Hash(lot.Id, Salt.Buildings));
             if (rng.Chance(0.06f)) continue; // left open: a plaza, a parking lot, a gap in the wall
 
@@ -101,8 +109,6 @@ public sealed partial class CityGenerator
 
             // Stand on the highest ground under the footprint; the foundation drops to the lowest,
             // so buildings on a slope show their foundations on the downhill side.
-            var footprint = lot.Footprint.Shrink(BuildingInset);
-            var (baseLow, baseHigh) = Terrain.RangeUnder(footprint);
             float headroom = MathF.Floor((Config.BandTop(Config.MaxBand) - baseHigh) / Config.FloorHeight) * Config.FloorHeight;
             height = MathF.Max(MathF.Min(Snap(height, Config.FloorHeight), headroom), Config.FloorHeight);
 

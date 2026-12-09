@@ -10,7 +10,8 @@ See README.md for setup and docs/design.md for the design direction.
   build and test without the Godot SDK, and may later run on a headless co-op server.
   `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
   `.Infrastructure.cs` (terrain, streets, highways), `.Lots.cs` (lot field, conflict rule,
-  buildings), `.Connectors.cs` (catwalks, terrace ramps) and `Entrances.cs`.
+  buildings), `.Parking.cs` (surface lots, garages), `.Connectors.cs` (catwalks, terrace
+  ramps) and `Entrances.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
   collision; they hold no generation rules.
 - `tests/Deniable.Generation.Tests/`: a dependency-free test runner. Add a public
@@ -72,6 +73,12 @@ See README.md for setup and docs/design.md for the design direction.
   an arterial it crossed within 40 m, or runs on straight into one ahead (met at 35° or
   more), or turns to meet one beside it; either way it ends on the arterial's centerline,
   a T junction. Remaining dead ends are deliberate cul-de-sacs.
+- Parking (`CityGenerator.Parking.cs`): a surviving lot may become a surface lot or a
+  walkable garage instead of a building (own salt, decided per lot; district profiles set
+  the chances, garages mostly on arterial frontage). Garages are decks 3.2 m apart joined by
+  switchback ramps (`GarageRamp`), each deck holed and railed over the ramp arriving from
+  below; `ParkingTests` checks every garage can be climbed. Parking stands on lots spanning
+  at most one terrace and clears the street paving under its front edge by at most 10 cm.
 - Intersections get one 16-sided pad each (eight strips, see `AddRoundPad`), deduplicated
   per junction point; streets meeting there computed that point identically.
 - Generation runs in stages, connections first: infrastructure, massing, connectors,
@@ -97,9 +104,12 @@ See README.md for setup and docs/design.md for the design direction.
   such walls) or a stairwell (a pit dug one terrace into open ground beside a verge).
   Their cells are reserved: no buildings, terrace ramps or pillars. The undercity proper
   (tunnels at fixed depth below y = 0) should start behind these doors.
+- Planned next for roads: arterial tunnels through steep hills (keep a gentle grade, bore
+  through, portals at both ends); streets passing under buildings; later megastructures
+  with roads through them. Catwalks could link to garage decks (they avoid garages now).
 - Planned next: vertical access (stair towers, doors, shafts) together with the undercity;
   then highway interchanges with on-ramps.
-- Buildings are solid: catwalks and rooftops are only reachable in noclip. Next:
+- Buildings are solid (garages aside): catwalks and rooftops are only reachable in noclip. Next:
   external stair towers and doors (vertical cores), then the validation pass.
 - Chunks are built on worker threads (`WorldStreamer`): each worker owns a `CityGenerator`
   (they are not thread-safe) and builds a whole column's wanted bands into plain mesh

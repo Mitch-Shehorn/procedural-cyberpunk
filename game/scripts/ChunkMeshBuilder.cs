@@ -210,7 +210,7 @@ public static class ChunkMeshBuilder
             Roughness = 0.9f,
         };
 
-        if (kind is BlockKind.Catwalk or BlockKind.Ramp)
+        if (kind is BlockKind.Catwalk or BlockKind.Ramp or BlockKind.GarageRamp)
         {
             // Connections glow faintly so routes between levels read at a glance.
             material.EmissionEnabled = true;
@@ -245,6 +245,12 @@ public static class ChunkMeshBuilder
         BlockKind.EntranceSign => new Color(0.95f, 0.15f, 0.55f),
         BlockKind.EntranceStairs => new Color(0.36f, 0.36f, 0.40f),
         BlockKind.Railing => new Color(0.55f, 0.58f, 0.62f),
+        BlockKind.GarageDeck => new Color(0.40f, 0.40f, 0.42f),
+        BlockKind.GarageRamp => new Color(0.90f, 0.60f, 0.15f),
+        BlockKind.GaragePillar => new Color(0.33f, 0.33f, 0.35f),
+        BlockKind.GarageWall => new Color(0.46f, 0.46f, 0.48f),
+        BlockKind.ParkingLot => new Color(0.17f, 0.17f, 0.19f),
+        BlockKind.ParkingMarking => new Color(0.85f, 0.83f, 0.70f),
         BlockKind.Building => district switch
         {
             DistrictType.Slag => new Color(0.45f, 0.38f, 0.33f),
