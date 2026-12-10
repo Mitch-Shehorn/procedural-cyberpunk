@@ -1,0 +1,45 @@
+# 18: District identity
+
+**Working on:** phase 1 of making the ground level worth exploring. The five districts only
+differed in numbers (heights, how much streets wander, lot sizes), so every district built the
+same box towers and read as one city at different heights. Goal: each district gets its own
+building forms, ground, light and streets, drawn from our touchstones (Blade Runner, Dredd,
+Akira, Ghost in the Shell, Shadowrun).
+
+![One street in each district (offline renders, seed RAINCITY)](districts-render.png)
+
+**What changed:**
+- **Corp Core:** setback towers (podium, slimmer shaft, crown, sometimes a mast or a
+  billboard) and stepped ziggurats, standing back behind concrete forecourts. Windows burn
+  cold and bright. Streets get planted medians.
+- **Residential:** brutalist slabs raised on concrete columns (you can walk under them), and
+  gallery blocks with solid balcony bands. Grass worn through to dirt between them.
+- **Market:** narrow shophouses with awnings over the sidewalk, a lit fascia and neon blade
+  signs; the streets are 6 m paved lanes for people; windows glow warm, pink and green.
+- **Industrial:** sawtooth sheds at the back of fenced yards full of shipping containers or
+  storage tanks, chimney stacks, gravel ground, a few sodium lights.
+- **Slag:** half-collapsed ruins with broken walls and rubble heaps, shanties of shacks with
+  lanes between them, mostly dark windows.
+- **Arterials** everywhere get medians, broken at every junction.
+- **Lots** now keep clear of crossing streets' sidewalks. Before, about one building in ten
+  pushed a corner up to 2 m into a side street's sidewalk. A blocked lot now gets shallower,
+  then narrower, staying flush with its neighbor; the city keeps 85 to 90% of its buildings.
+
+![Market street](market-render.png)
+
+**What went wrong:**
+- The first slabs on pilotis measured their height from the ground under their stair core
+  only; on a slope the rest of the slab could sit in the hill. They now clear the highest
+  ground anywhere under them, and a test checks 3.9 m of headroom everywhere underneath.
+- Awnings were 3 m above the sidewalk at the middle of the shop, but streets climb along shop
+  fronts, so one end hung at 2.1 m. They are now 3 m above the highest sidewalk under them.
+- A new test found the sidewalk overlap above: it had been there all along.
+
+**Cost:** about 9 to 11% more triangles per chunk (4508 and 4092 on seeds 1337 and 2026,
+against 4155 and 3682), the same time to build a new chunk on the worker threads.
+
+**Lesson:** tests that look for whole classes of problems (anything on a road, anything too
+low over a sidewalk) find old bugs as well as new ones.
+
+**Next:** phase 2, things to find: plazas and monuments, market halls, junkyards, construction
+sites, container yards, shrines, hidden courtyards.

@@ -17,9 +17,10 @@ public sealed partial class CityGenerator
             {
                 var a = buildings[i];
                 var b = buildings[j];
-                // The walkway must clear both buildings' ground floors and stay a floor below the lower roof.
+                // The walkway must clear both buildings' ground floors and stay a floor below the lower
+                // of the parts standing on their whole bases (podiums, not the setback shafts above).
                 float floorOfBoth = MathF.Max(a.BaseHigh, b.BaseHigh);
-                float lowestRoof = MathF.Min(a.Roof, b.Roof);
+                float lowestRoof = MathF.Min(a.SolidTop, b.SolidTop);
                 if (lowestRoof - floorOfBoth < 12f) continue;
 
                 var ca = a.Footprint.Center;
@@ -39,6 +40,10 @@ public sealed partial class CityGenerator
                 var start = ca + (cb - ca) * exitA;
                 var end = cb + (ca - cb) * exitB;
                 if (Blocked(start, end, a.Id, b.Id)) continue;
+
+                // Not out of a street face hung with galleries, awnings or signs.
+                var toB = Vector2.Normalize(cb - ca);
+                if (HasStreetFace(a) && Vector2.Dot(toB, a.Front) > 0.5f || HasStreetFace(b) && Vector2.Dot(-toB, b.Front) > 0.5f) continue;
 
                 int floors = (int)((lowestRoof - floorOfBoth - 4f) / Config.FloorHeight);
                 float y = floorOfBoth + Config.FloorHeight * rng.Range(2, Math.Max(3, floors + 1));
@@ -73,6 +78,9 @@ public sealed partial class CityGenerator
             return false;
         }
     }
+
+    private static bool HasStreetFace(BuildingMass b) => b.Frontage && b.Form is BuildingForm.GalleryBlock or BuildingForm.SlabOnPilotis
+        or BuildingForm.Shophouse or BuildingForm.SetbackTower or BuildingForm.Box;
 
     /// <summary>The fraction of the way from the box's center toward <paramref name="target"/> where the line exits the box.</summary>
     private static float ExitFraction(Obb2 box, Vector2 target)

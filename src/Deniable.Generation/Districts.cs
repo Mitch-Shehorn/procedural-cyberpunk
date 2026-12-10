@@ -64,7 +64,7 @@ public readonly record struct DistrictProfile
         DistrictType.Market => new()
         {
             MinHeight = 8f, MaxHeight = 28f, TowerChance = 0.02f, TowerMaxHeight = 48f,
-            StreetWidth = 9f, NodeJitter = 0.24f, EdgeDropChance = 0.15f, DiagonalChance = 0.12f, Curvature = 0.18f,
+            StreetWidth = 6f, NodeJitter = 0.24f, EdgeDropChance = 0.15f, DiagonalChance = 0.12f, Curvature = 0.18f,
             LotWidthMin = 8f, LotWidthMax = 14f, LotDepthMin = 10f, LotDepthMax = 16f,
             GarageChance = 0.04f, ParkingLotChance = 0.03f, GarageLevelsMin = 2, GarageLevelsMax = 3,
         },
@@ -107,28 +107,45 @@ public sealed class DistrictMap
         int rx = (int)MathF.Floor(x / size);
         int rz = (int)MathF.Floor(z / size);
 
-        float bestDistance = float.MaxValue;
-        (int X, int Z) best = (rx, rz);
-
-        for (int dz = -1; dz <= 1; dz++)
+        // Lookups come in runs from the same region (a chunk's ground points, its lots): keep the
+        // 3x3 regions around the last one (their seed points and types) instead of hashing again.
+        if (!_hasNeighborhood || _neighborhood != (rx, rz))
         {
-            for (int dx = -1; dx <= 1; dx++)
+            int k = 0;
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++, k++)
             {
                 int cx = rx + dx, cz = rz + dz;
                 var rng = new Rng(DeterministicHash.Hash(_seed, DeterministicHash.Salt.DistrictPoint, cx, cz));
-                float px = (cx + rng.NextFloat()) * size;
-                float pz = (cz + rng.NextFloat()) * size;
-                float distance = (px - x) * (px - x) + (pz - z) * (pz - z);
-                if (distance < bestDistance)
-                {
-                    bestDistance = distance;
-                    best = (cx, cz);
-                }
+                _pointX[k] = (cx + rng.NextFloat()) * size;
+                _pointZ[k] = (cz + rng.NextFloat()) * size;
+                _types[k] = TypeOfRegion(cx, cz);
+            }
+
+            _neighborhood = (rx, rz);
+            _hasNeighborhood = true;
+        }
+
+        float bestDistance = float.MaxValue;
+        int best = 4;
+        for (int k = 0; k < 9; k++)
+        {
+            float distance = (_pointX[k] - x) * (_pointX[k] - x) + (_pointZ[k] - z) * (_pointZ[k] - z);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = k;
             }
         }
 
-        return TypeOfRegion(best.X, best.Z);
+        return _types[best];
     }
+
+    // The last 3x3 neighborhood of regions looked up (see GetDistrict). Not thread-safe, like the generator.
+    private bool _hasNeighborhood;
+    private (int, int) _neighborhood;
+    private readonly float[] _pointX = new float[9], _pointZ = new float[9];
+    private readonly DistrictType[] _types = new DistrictType[9];
 
     public DistrictProfile GetProfile(float x, float z) => DistrictProfile.For(GetDistrict(x, z));
 

@@ -10,7 +10,7 @@ See README.md for setup and docs/design.md for the design direction.
   build and test without the Godot SDK, and may later run on a headless co-op server.
   `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
   `.Infrastructure.cs` (terrain, streets, highways), `.Lots.cs` (lot field, conflict rule,
-  buildings), `.Parking.cs` (surface lots, garages), `.Walls.cs` (retaining walls),
+  buildings), `.Buildings.cs` (building forms), `.Parking.cs` (surface lots, garages), `.Walls.cs` (retaining walls),
   `.Connectors.cs` (catwalks, stairs) and `Entrances.cs`; the ground mesh is `Ground.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
   collision; they hold no generation rules.
@@ -107,6 +107,32 @@ See README.md for setup and docs/design.md for the design direction.
   The ground deck is level with the sidewalk at the middle of the lot's front (the driveway), so
   the street may climb at most 5% along the front; behind it the lot is dug up to 8 m into the
   hill or raised up to 5 m on a foundation. The whole lot is cut out of the ground and walled.
+- Districts look different (`CityGenerator.Buildings.cs`): each builds its own `BuildingForm`s.
+  Corp Core: setback towers (podium, shaft, crown, masts, billboards) and ziggurats behind
+  concrete forecourts. Residential: slabs on pilotis (open underneath, a stair core at one
+  end) and gallery blocks with balcony bands. Market: shophouses with an awning (3 m over the
+  highest sidewalk under it), a lit fascia and blade signs. Industrial: sawtooth sheds at the
+  back of fenced yards with containers or tanks, chimney stacks. Slag: ruins (broken walls,
+  rubble) and shanties (shacks with lanes between). `PlanBuilding` decides a lot's building
+  from the lot alone (cached with its verdict, like parking), including `BuildingMass.Base`,
+  the part solid at ground level: the ground is left out only under that. Catwalks attach only
+  below `SolidTop` (podiums, not the shafts above) and never out of a street face hung with
+  galleries, awnings or signs, which only frontage buildings get; nothing a form adds stands
+  on a road, and over a sidewalk only awnings, signs and galleries reach, 2.5 m up or more.
+  Heights still come from the old stream (`Salt.Buildings`); shapes from `Salt.BuildingForm`.
+- Lots keep clear of every street's sidewalks, crossing streets included (`ClearOfRoads`:
+  half width plus setback); a blocked lot first gets shallower, then narrower, keeping one end
+  flush with its neighbor.
+- Ground cover (`GroundCoverAt`, `GroundMesh.Covers`): concrete in Corp Core, grass worn to dirt
+  in Residential, pavers and dirt in Market, gravel in Industrial, rubble and dirt in the Slag;
+  the renderer blends their colors between ground points.
+- Streets by district: Market streets are 6 m lanes paved for people (`Lane`); arterials and
+  Corp Core streets get planted medians (`AddMedians`), broken around every junction, including
+  streets ending on them in a T.
+- `Block.Style` picks a variant: a shade for buildings, a color for signs, awnings, shacks and
+  containers. The mesh builder keys materials by kind, district (buildings) and style; buildings
+  light their windows per district (`Facade`: cold and bright in Corp Core, neon in Market,
+  sodium in Industrial, mostly dark in the Slag).
 - Intersections get one 16-sided pad each (eight strips, see `AddRoundPad`), deduplicated
   per junction point; streets meeting there computed that point identically.
 - Generation runs in stages, connections first: infrastructure, massing, connectors,
@@ -132,7 +158,8 @@ See README.md for setup and docs/design.md for the design direction.
 
 ## Commands
 
-- Tests: `dotnet run --project tests/Deniable.Generation.Tests`
+- Tests: `dotnet run --project tests/Deniable.Generation.Tests` (optionally `-- "Name|Other"`:
+  only tests whose class or method name contains one of those)
 - The Godot project builds from the editor (or `dotnet build game/Deniable.sln`
   with the Godot .NET SDK available).
 

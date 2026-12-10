@@ -20,13 +20,18 @@ public sealed class ChunkMesh
     public required Vector3[] CollisionFaces { get; init; }
 }
 
-/// <summary>The triangles of one material: <see cref="Kind"/> (and for buildings, <see cref="District"/>) picks it.</summary>
+/// <summary>
+/// The triangles of one material: <see cref="Kind"/> picks it, with <see cref="District"/> for buildings
+/// and <see cref="Style"/> for kinds that come in shades or colors. The ground carries its own
+/// vertex <see cref="Colors"/> (its cover), null elsewhere.
+/// </summary>
 /// <remarks>
 /// <see cref="Uvs"/> are in meters: on walls, distance along the wall and height (negated, since
 /// texture rows run downward); tops and undersides all get one point of plain wall
 /// (<see cref="Facade.PlainWallUv"/>), so roofs show no windows. Materials scale them.
 /// </remarks>
-public readonly record struct ChunkSurface(BlockKind Kind, DistrictType District, Vector3[] Vertices, Vector3[] Normals, Vector2[] Uvs);
+public readonly record struct ChunkSurface(BlockKind Kind, DistrictType District, byte Style, Vector3[] Vertices, Vector3[] Normals, Vector2[] Uvs,
+    Color[]? Colors = null);
 
 /// <summary>
 /// Turns one chunk band of gray-box blocks into a mesh (one surface per material) plus a
@@ -37,20 +42,20 @@ public readonly record struct ChunkSurface(BlockKind Kind, DistrictType District
 /// </summary>
 public static class ChunkMeshBuilder
 {
-    private static readonly Dictionary<(BlockKind, DistrictType), StandardMaterial3D> Materials = new();
+    private static readonly Dictionary<(BlockKind, DistrictType, byte), StandardMaterial3D> Materials = new();
 
     /// <summary>Builds the chunk's triangles. Thread-safe: touches no engine objects and no shared state.</summary>
     public static ChunkMesh Prepare(ChunkData data)
     {
         var surfaces = new List<SurfaceArrays>();
-        var byMaterial = new Dictionary<(BlockKind, DistrictType), SurfaceArrays>();
+        var byMaterial = new Dictionary<(BlockKind, DistrictType, byte), SurfaceArrays>();
 
-        SurfaceArrays SurfaceFor(BlockKind kind)
+        SurfaceArrays SurfaceFor(BlockKind kind, byte style)
         {
-            var key = MaterialKey(kind, data.District);
+            var key = MaterialKey(kind, data.District, style);
             if (!byMaterial.TryGetValue(key, out var surface))
             {
-                surface = new SurfaceArrays(key.Item1, key.Item2);
+                surface = new SurfaceArrays(key.Item1, key.Item2, key.Item3);
                 byMaterial[key] = surface;
                 surfaces.Add(surface);
             }
@@ -60,11 +65,11 @@ public static class ChunkMeshBuilder
 
         foreach (var block in data.Blocks)
         {
-            var surface = SurfaceFor(block.Kind);
+            var surface = SurfaceFor(block.Kind, block.Style);
             AddPrism(surface, block, !RestsOnGround(block.Kind));
         }
 
-        if (data.Ground.TriangleCount > 0) AddGround(SurfaceFor(BlockKind.Ground), data.Ground);
+        if (data.Ground.TriangleCount > 0) AddGround(SurfaceFor(BlockKind.Ground, GroundStyle), data.Ground);
 
         // Stair slopes are walked on but not drawn; the steps drawn over them are not collided with.
         int total = 0;
@@ -87,7 +92,8 @@ public static class ChunkMeshBuilder
 
             if (!IsSolidOnly(s.Kind))
             {
-                result.Add(new ChunkSurface(s.Kind, s.District, s.Vertices.ToArray(), s.Normals.ToArray(), s.Uvs.ToArray()));
+                result.Add(new ChunkSurface(s.Kind, s.District, s.Style, s.Vertices.ToArray(), s.Normals.ToArray(), s.Uvs.ToArray(),
+                    s.Colors.Count > 0 ? s.Colors.ToArray() : null));
             }
         }
 
@@ -108,8 +114,9 @@ public static class ChunkMeshBuilder
             arrays[(int)Mesh.ArrayType.Vertex] = surface.Vertices;
             arrays[(int)Mesh.ArrayType.Normal] = surface.Normals;
             arrays[(int)Mesh.ArrayType.TexUV] = surface.Uvs;
+            if (surface.Colors is { } colors) arrays[(int)Mesh.ArrayType.Color] = colors;
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, MaterialFor(surface.Kind, surface.District));
+            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, MaterialFor(surface.Kind, surface.District, surface.Style));
         }
 
         root.AddChild(new MeshInstance3D { Name = "Mesh", Mesh = mesh });
@@ -125,11 +132,15 @@ public static class ChunkMeshBuilder
     /// <summary>Both halves at once, on the main thread.</summary>
     public static Node3D Build(ChunkData data) => Instantiate(Prepare(data));
 
-    private sealed class SurfaceArrays(BlockKind kind, DistrictType district)
+    private sealed class SurfaceArrays(BlockKind kind, DistrictType district, byte style)
     {
         public BlockKind Kind { get; } = kind;
 
         public DistrictType District { get; } = district;
+
+        public byte Style { get; } = style;
+
+        public List<Color> Colors { get; } = new();
 
         public List<Vector3> Vertices { get; } = new();
 
@@ -218,6 +229,7 @@ public static class ChunkMeshBuilder
             surface.Vertices.Add(new Vector3(p[v].X, p[v].Y, p[v].Z));
             surface.Normals.Add(new Vector3(n[v].X, n[v].Y, n[v].Z));
             surface.Uvs.Add(Facade.PlainWallUv);
+            surface.Colors.Add(CoverColor(ground.Covers[v]));
         }
     }
 
@@ -271,24 +283,71 @@ public static class ChunkMeshBuilder
     /// touched, so they are neither drawn nor collided with (about a sixth of all triangles).
     /// </summary>
     private static bool RestsOnGround(BlockKind kind) => kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk
-        or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Stairs or BlockKind.RetainingWall;
+        or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Stairs or BlockKind.RetainingWall or BlockKind.Median
+        or BlockKind.Lane or BlockKind.Rubble or BlockKind.Fence or BlockKind.Column or BlockKind.Shed or BlockKind.Stack or BlockKind.Tank;
 
-    /// <summary>Only buildings vary by district; every other kind shares one material.</summary>
-    private static (BlockKind, DistrictType) MaterialKey(BlockKind kind, DistrictType district) =>
-        (kind, kind == BlockKind.Building ? district : DistrictType.Slag);
+    /// <summary>The ground's one material: its colors come from its vertices (see <see cref="CoverColor"/>).</summary>
+    private const byte GroundStyle = 255;
 
-    private static StandardMaterial3D MaterialFor(BlockKind kind, DistrictType district)
+    /// <summary>How many colors a kind's <see cref="Block.Style"/> picks between (1: it has one material).</summary>
+    private static int Variants(BlockKind kind) => kind switch
     {
-        var key = MaterialKey(kind, district);
+        BlockKind.Building => BuildingShades.Length,
+        BlockKind.Sign or BlockKind.Awning or BlockKind.Shack or BlockKind.Container => 6,
+        _ => 1,
+    };
+
+    /// <summary>Buildings vary by district and shade; signs, awnings, shacks and containers by color; every other kind has one material.</summary>
+    private static (BlockKind, DistrictType, byte) MaterialKey(BlockKind kind, DistrictType district, byte style) =>
+        (kind, kind == BlockKind.Building ? district : DistrictType.Slag, style == GroundStyle ? style : (byte)(style % Variants(kind)));
+
+    private static readonly float[] BuildingShades = { 0.84f, 0.92f, 1f, 1.08f };
+
+    private static Color Shade(Color c, float k) => new(c.R * k, c.G * k, c.B * k);
+
+    private static Color BuildingColor(DistrictType district) => district switch
+    {
+        DistrictType.Slag => new Color(0.45f, 0.38f, 0.33f),
+        DistrictType.Residential => new Color(0.5f, 0.5f, 0.52f), // raw concrete
+        DistrictType.Market => new Color(0.52f, 0.42f, 0.48f),
+        DistrictType.Industrial => new Color(0.4f, 0.42f, 0.38f),
+        DistrictType.CorpCore => new Color(0.55f, 0.6f, 0.7f),
+        _ => new Color(0.5f, 0.5f, 0.5f),
+    };
+
+    private static StandardMaterial3D MaterialFor(BlockKind kind, DistrictType district, byte style)
+    {
+        var key = MaterialKey(kind, district, style);
         if (Materials.TryGetValue(key, out var existing)) return existing;
 
         var material = new StandardMaterial3D
         {
-            AlbedoColor = ColorFor(kind, district),
+            AlbedoColor = ColorFor(kind, district, key.Item3),
             Roughness = 0.9f,
         };
 
-        if (kind == BlockKind.Building) Facade.Apply(material);
+        if (kind == BlockKind.Building) Facade.Apply(material, district);
+
+        if (style == GroundStyle)
+        {
+            material.AlbedoColor = Colors.White;
+            material.VertexColorUseAsAlbedo = true;
+        }
+
+        if (kind is BlockKind.Sign)
+        {
+            // Neon: the color glows on its own.
+            material.EmissionEnabled = true;
+            material.Emission = material.AlbedoColor;
+            material.EmissionEnergyMultiplier = 2.2f;
+        }
+        else if (kind is BlockKind.Awning)
+        {
+            // Awnings are lit from the shops beneath them.
+            material.EmissionEnabled = true;
+            material.Emission = material.AlbedoColor;
+            material.EmissionEnergyMultiplier = 0.25f;
+        }
 
         if (kind is BlockKind.Catwalk)
         {
@@ -309,8 +368,53 @@ public static class ChunkMeshBuilder
         return material;
     }
 
-    private static Color ColorFor(BlockKind kind, DistrictType district) => kind switch
+    /// <summary>The color of each ground cover, blended between the ground's points.</summary>
+    private static Color CoverColor(GroundCover cover) => cover switch
     {
+        GroundCover.Concrete => new Color(0.40f, 0.40f, 0.43f),
+        GroundCover.Grass => new Color(0.19f, 0.26f, 0.17f),
+        GroundCover.Dirt => new Color(0.27f, 0.23f, 0.19f),
+        GroundCover.Gravel => new Color(0.29f, 0.29f, 0.29f),
+        GroundCover.Rubble => new Color(0.33f, 0.30f, 0.28f),
+        GroundCover.Pavers => new Color(0.36f, 0.31f, 0.29f),
+        _ => new Color(1f, 0f, 1f),
+    };
+
+    private static readonly Color[] NeonColors =
+    {
+        new(1f, 0.2f, 0.6f), new(0.2f, 0.9f, 1f), new(1f, 0.75f, 0.2f), new(0.4f, 1f, 0.45f), new(0.75f, 0.35f, 1f), new(1f, 0.3f, 0.2f),
+    };
+
+    private static readonly Color[] AwningColors =
+    {
+        new(0.55f, 0.16f, 0.18f), new(0.16f, 0.36f, 0.42f), new(0.62f, 0.48f, 0.18f), new(0.22f, 0.4f, 0.24f), new(0.42f, 0.24f, 0.46f), new(0.5f, 0.5f, 0.52f),
+    };
+
+    private static readonly Color[] ShackColors =
+    {
+        new(0.42f, 0.28f, 0.2f), new(0.3f, 0.34f, 0.36f), new(0.2f, 0.32f, 0.42f), new(0.45f, 0.42f, 0.3f), new(0.36f, 0.3f, 0.28f), new(0.28f, 0.36f, 0.28f),
+    };
+
+    private static readonly Color[] ContainerColors =
+    {
+        new(0.55f, 0.2f, 0.14f), new(0.16f, 0.3f, 0.5f), new(0.24f, 0.42f, 0.3f), new(0.7f, 0.42f, 0.12f), new(0.45f, 0.46f, 0.48f), new(0.15f, 0.45f, 0.48f),
+    };
+
+    private static Color ColorFor(BlockKind kind, DistrictType district, byte style) => kind switch
+    {
+        BlockKind.Sign => NeonColors[style % NeonColors.Length],
+        BlockKind.Awning => AwningColors[style % AwningColors.Length],
+        BlockKind.Shack => ShackColors[style % ShackColors.Length],
+        BlockKind.Container => ContainerColors[style % ContainerColors.Length],
+        BlockKind.Median => new Color(0.2f, 0.28f, 0.2f),
+        BlockKind.Lane => new Color(0.34f, 0.3f, 0.28f),
+        BlockKind.Column => new Color(0.48f, 0.48f, 0.5f),
+        BlockKind.Ledge => new Color(0.5f, 0.5f, 0.52f),
+        BlockKind.Shed => new Color(0.38f, 0.4f, 0.42f),
+        BlockKind.Stack => new Color(0.42f, 0.33f, 0.3f),
+        BlockKind.Tank => new Color(0.55f, 0.56f, 0.58f),
+        BlockKind.Fence => new Color(0.3f, 0.32f, 0.33f),
+        BlockKind.Rubble => new Color(0.34f, 0.31f, 0.29f),
         BlockKind.Road => new Color(0.12f, 0.12f, 0.14f),
         BlockKind.Ground => new Color(0.26f, 0.26f, 0.28f),
         BlockKind.Sidewalk => new Color(0.30f, 0.30f, 0.32f),
@@ -334,15 +438,7 @@ public static class ChunkMeshBuilder
         BlockKind.GarageWall => new Color(0.46f, 0.46f, 0.48f),
         BlockKind.ParkingLot => new Color(0.17f, 0.17f, 0.19f),
         BlockKind.ParkingMarking => new Color(0.85f, 0.83f, 0.70f),
-        BlockKind.Building => district switch
-        {
-            DistrictType.Slag => new Color(0.45f, 0.38f, 0.33f),
-            DistrictType.Residential => new Color(0.45f, 0.47f, 0.52f),
-            DistrictType.Market => new Color(0.50f, 0.42f, 0.50f),
-            DistrictType.Industrial => new Color(0.40f, 0.42f, 0.38f),
-            DistrictType.CorpCore => new Color(0.55f, 0.60f, 0.70f),
-            _ => new Color(0.5f, 0.5f, 0.5f),
-        },
+        BlockKind.Building => Shade(BuildingColor(district), BuildingShades[style % BuildingShades.Length]),
         _ => new Color(1f, 0f, 1f), // magenta: a block kind with no color yet
     };
 }

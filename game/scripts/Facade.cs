@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using Deniable.Generation;
 using Godot;
 
 namespace Deniable;
@@ -23,9 +26,10 @@ public static class Facade
     /// <summary>Where flat faces (roofs, undersides) sample the texture, in meters: plain wall between two bays.</summary>
     public static readonly Vector2 PlainWallUv = new(BayWidth, -FloorHeight * 0.5f);
 
-    private static ImageTexture? _albedo, _emission;
+    private static ImageTexture? _albedo;
+    private static readonly Dictionary<DistrictType, ImageTexture> Emission = new();
 
-    public static void Apply(StandardMaterial3D material)
+    public static void Apply(StandardMaterial3D material, DistrictType district)
     {
         if (_albedo is null) Build();
 
@@ -35,7 +39,7 @@ public static class Facade
         material.EmissionEnabled = true;
         material.Emission = Colors.White;
         material.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Multiply;
-        material.EmissionTexture = _emission;
+        material.EmissionTexture = Emission[district];
         material.EmissionEnergyMultiplier = 1.2f;
     }
 
@@ -43,7 +47,8 @@ public static class Facade
     {
         const int size = CellPixels * Bays; // square: 4 bays wide, 4 floors tall
         var albedo = Image.CreateEmpty(size, size, false, Image.Format.Rgb8);
-        var emission = Image.CreateEmpty(size, size, false, Image.Format.Rgb8);
+        var emission = new Dictionary<DistrictType, Image>();
+        foreach (var district in Enum.GetValues<DistrictType>()) emission[district] = Image.CreateEmpty(size, size, false, Image.Format.Rgb8);
 
         for (int y = 0; y < size; y++)
         for (int x = 0; x < size; x++)
@@ -57,26 +62,42 @@ public static class Facade
 
             float shade = slab ? 0.72f : window ? 0.22f : 1f;
             albedo.SetPixel(x, y, new Color(shade, shade, shade));
-            emission.SetPixel(x, y, window ? WindowLight(bay, floor) : Colors.Black);
+            foreach (var (district, image) in emission) image.SetPixel(x, y, window ? WindowLight(district, bay, floor) : Colors.Black);
         }
 
         albedo.GenerateMipmaps();
-        emission.GenerateMipmaps();
         _albedo = ImageTexture.CreateFromImage(albedo);
-        _emission = ImageTexture.CreateFromImage(emission);
+        foreach (var (district, image) in emission)
+        {
+            image.GenerateMipmaps();
+            Emission[district] = ImageTexture.CreateFromImage(image);
+        }
     }
 
     /// <summary>
-    /// Which windows of the tile are lit, row by row from the top floor down:
-    /// W warm, C cool, N neon, . dark. Seven of sixteen, scattered so the repeat is hard to spot.
+    /// Which windows of the tile are lit in each district, row by row from the top floor down:
+    /// W warm, C cool, N pink neon, G green neon, S sodium, D dim, . dark. Scattered so the repeat
+    /// is hard to spot. Corporate towers burn cold and bright all night; markets glow warm and
+    /// neon; housing is warm and half asleep; industry shows a few sodium lights; the Slag is
+    /// mostly dark.
     /// </summary>
-    private static readonly string[] LitWindows = { "C.W.", "..NW", ".W..", "W..C" };
+    private static string[] LitWindows(DistrictType district) => district switch
+    {
+        DistrictType.CorpCore => new[] { "CC.C", "C.CC", ".CCC", "CC.C" },
+        DistrictType.Market => new[] { "W.N.", ".WGW", "N.W.", "W.GN" },
+        DistrictType.Industrial => new[] { "S...", "...S", ".S..", "...." },
+        DistrictType.Slag => new[] { "D...", "....", "..D.", "...." },
+        _ => new[] { "C.W.", "..NW", ".W..", "W..C" },
+    };
 
-    private static Color WindowLight(int bay, int floor) => LitWindows[floor][bay] switch
+    private static Color WindowLight(DistrictType district, int bay, int floor) => LitWindows(district)[floor][bay] switch
     {
         'W' => new Color(1f, 0.78f, 0.48f),
-        'C' => new Color(0.55f, 0.82f, 1f),
+        'C' => district == DistrictType.CorpCore ? new Color(0.7f, 0.88f, 1f) : new Color(0.55f, 0.82f, 1f),
         'N' => new Color(1f, 0.35f, 0.75f),
+        'G' => new Color(0.35f, 1f, 0.55f),
+        'S' => new Color(1f, 0.58f, 0.22f),
+        'D' => new Color(0.55f, 0.38f, 0.22f),
         _ => Colors.Black,
     };
 }
