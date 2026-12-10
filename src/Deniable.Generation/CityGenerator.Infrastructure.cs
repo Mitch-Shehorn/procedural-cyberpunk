@@ -28,33 +28,75 @@ public sealed partial class CityGenerator
     /// <summary>...or until they are this small.</summary>
     private const float MinDrapedTile = 0.5f;
 
+    /// <summary>
+    /// The chunk's ground: flat cells as boxes down to the terrain bottom, neighbors at the same
+    /// height merged into larger boxes (the same surface, far fewer faces); paved verges beside
+    /// streets, draped; nothing for verges wholly hidden under a street.
+    /// </summary>
     private void AddTerrain(List<Block> blocks, Rect2 chunk, Dictionary<(int, int), float> pits)
     {
         var (i0, j0) = Terrain.CellAt(chunk.MinX, chunk.MinZ);
-        int perChunk = (int)(Config.ChunkSize / Config.TerrainCellSize);
+        int n = (int)(Config.ChunkSize / Config.TerrainCellSize);
+        var flatTop = new float?[n * n];
 
-        for (int j = j0; j < j0 + perChunk; j++)
-        for (int i = i0; i < i0 + perChunk; i++)
+        for (int dj = 0; dj < n; dj++)
+        for (int di = 0; di < n; di++)
         {
+            int i = i0 + di, j = j0 + dj;
             var cell = Terrain.Cell(i, j);
-            var rect = Terrain.CellRect(i, j);
             if (pits.TryGetValue((i, j), out float pitFloor))
             {
-                // Dug out for a stairwell.
-                blocks.Add(new Block(Aabb.FromRect(rect, Config.TerrainBottom, pitFloor), BlockKind.Ground));
+                flatTop[dj * n + di] = pitFloor; // dug out for a stairwell
                 continue;
             }
 
             if (!cell.UnderRoad)
             {
-                blocks.Add(new Block(Aabb.FromRect(rect, Config.TerrainBottom, cell.Top), BlockKind.Ground));
+                flatTop[dj * n + di] = cell.Top;
                 continue;
             }
 
+            if (cell.Hidden) continue;
+
             // Beside a street the ground is a paved verge that slopes with the street (just under
             // the sidewalk), instead of a flat cell that would step like a staircase along a grade.
+            var rect = Terrain.CellRect(i, j);
             var square = new Obb2(rect.Center, new Vector2(Config.TerrainCellSize * 0.5f), 0f);
             AddDraped(blocks, square, Roads.StreetHeight, -TerrainMap.VergeDrop, BlockKind.Sidewalk, cell.Top - Config.TerrainBottom);
+        }
+
+        // Merge flat cells into rectangles of one height: grow each along X, then along Z.
+        for (int dj = 0; dj < n; dj++)
+        for (int di = 0; di < n; di++)
+        {
+            if (flatTop[dj * n + di] is not { } top) continue;
+
+            int width = 1;
+            while (di + width < n && flatTop[dj * n + di + width] == top) width++;
+
+            int depth = 1;
+            while (dj + depth < n && RowMatches(dj + depth)) depth++;
+
+            for (int z = dj; z < dj + depth; z++)
+            for (int x = di; x < di + width; x++)
+            {
+                flatTop[z * n + x] = null;
+            }
+
+            var min = Terrain.CellRect(i0 + di, j0 + dj);
+            var max = Terrain.CellRect(i0 + di + width - 1, j0 + dj + depth - 1);
+            var rect = new Rect2(min.MinX, min.MinZ, max.MaxX, max.MaxZ);
+            blocks.Add(new Block(Aabb.FromRect(rect, Config.TerrainBottom, top), BlockKind.Ground));
+
+            bool RowMatches(int row)
+            {
+                for (int x = di; x < di + width; x++)
+                {
+                    if (flatTop[row * n + x] != top) return false;
+                }
+
+                return true;
+            }
         }
     }
 

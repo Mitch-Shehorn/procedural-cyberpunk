@@ -55,7 +55,7 @@ public static class ChunkMeshBuilder
                 surfaces.Add(surface);
             }
 
-            AddPrism(surface, block);
+            AddPrism(surface, block, !RestsOnGround(block.Kind));
         }
 
         // Stair slopes are walked on but not drawn; the steps drawn over them are not collided with.
@@ -135,7 +135,7 @@ public static class ChunkMeshBuilder
     /// height: a box, a wedge (ramp) or a draped slab (paving on a slope). The heights come
     /// from the generator (<see cref="Block.TopAt"/>, <see cref="Block.BottomAt"/>).
     /// </summary>
-    private static void AddPrism(SurfaceArrays surface, Block block)
+    private static void AddPrism(SurfaceArrays surface, Block block, bool underside)
     {
         // Footprint corners from the generator (already turned by the block's yaw), in local
         // order: (-x,-z), (+x,-z), (+x,+z), (-x,+z). Using the generator's own math keeps
@@ -156,7 +156,7 @@ public static class ChunkMeshBuilder
         }
 
         // Underside (sloped for draped slabs); it always faces down.
-        AddQuad(surface, Vector3.Down, Flat, bottom[0], bottom[1], bottom[2], bottom[3]);
+        if (underside) AddQuad(surface, Vector3.Down, Flat, bottom[0], bottom[1], bottom[2], bottom[3]);
 
         // Top (sloped for ramps and draped slabs); it always faces up.
         AddQuad(surface, Vector3.Up, Flat, top[0], top[1], top[2], top[3]);
@@ -234,6 +234,13 @@ public static class ChunkMeshBuilder
     /// <summary>Drawn but not solid: the steps over a staircase's slope.</summary>
     private static bool IsDrawnOnly(BlockKind kind) => kind is BlockKind.Stairs;
 
+    /// <summary>
+    /// Kinds that always lie on the ground or on paving: their undersides can never be seen or
+    /// touched, so they are neither drawn nor collided with (about a sixth of all triangles).
+    /// </summary>
+    private static bool RestsOnGround(BlockKind kind) => kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk
+        or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Stairs;
+
     /// <summary>Only buildings vary by district; every other kind shares one material.</summary>
     private static (BlockKind, DistrictType) MaterialKey(BlockKind kind, DistrictType district) =>
         (kind, kind == BlockKind.Building ? district : DistrictType.Slag);
@@ -280,7 +287,7 @@ public static class ChunkMeshBuilder
         BlockKind.HighwayPillar => new Color(0.30f, 0.30f, 0.30f),
         BlockKind.Earth => new Color(0.18f, 0.15f, 0.13f),
         BlockKind.TunnelFloor => new Color(0.22f, 0.22f, 0.25f),
-        BlockKind.Ramp => new Color(0.90f, 0.60f, 0.15f),
+        BlockKind.Ramp => new Color(0.46f, 0.46f, 0.49f), // never drawn (see IsSolidOnly); kept for debugging
         BlockKind.EntranceDoor => new Color(0.08f, 0.10f, 0.14f),
         BlockKind.EntranceFrame => new Color(0.42f, 0.42f, 0.46f),
         BlockKind.EntranceSign => new Color(0.95f, 0.15f, 0.55f),
