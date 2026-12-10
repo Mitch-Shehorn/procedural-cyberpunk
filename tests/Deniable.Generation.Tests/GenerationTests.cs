@@ -267,6 +267,10 @@ public static class LayoutTests
 
             Assert.True(MathF.Abs(columnVolume - bandVolume) < columnVolume * 1e-5f,
                 $"band volumes ({bandVolume}) do not add up to the column ({columnVolume})");
+
+            int bandTriangles = Enumerable.Range(Config.MinBand, Config.MaxBand - Config.MinBand + 1)
+                .Sum(band => gen.BuildChunk(new ChunkCoord(cx, band, 2)).Ground.TriangleCount);
+            Assert.Equal(plan.Ground.TriangleCount, bandTriangles, "ground triangles lost or doubled between bands");
         }
     }
 
@@ -329,23 +333,31 @@ public static class TerrainTests
     private static readonly WorldConfig Config = WorldConfig.Default;
 
     [Test]
-    public static void GroundSitsOnTerracesAndNeverBelowStreetLevel()
+    public static void GroundFollowsTheNaturalSurfaceJustUnderThePaving()
     {
-        var gen = new CityGenerator(Config, 2026);
-        for (int j = -60; j < 60; j += 3)
-        for (int i = -60; i < 60; i += 3)
+        // Every ground point within a centimeter of the natural surface lowered by GroundDrop,
+        // and never below the lowlands.
+        var gen = new CityGenerator(Config, 1337);
+        int points = 0;
+        for (int cz = -2; cz <= 2; cz++)
+        for (int cx = -2; cx <= 2; cx++)
         {
-            var cell = gen.Terrain.Cell(i, j);
-            if (cell.UnderRoad)
+            var ground = gen.PlanColumn(cx, cz).Ground;
+            Assert.True(ground.TriangleCount >= 2, $"column ({cx}, {cz}) has no ground");
+            for (int k = 0; k < ground.Positions.Length; k += 3)
             {
-                Assert.True(cell.Top >= -TerrainMap.VergeDrop - 1e-3f, $"cell ({i}, {j}) under a road sank to {cell.Top}");
-                continue;
+                var a = ground.Positions[k];
+                var b = ground.Positions[k + 1];
+                var c = ground.Positions[k + 2];
+                var mid = (a + b + c) / 3f;
+                float surface = gen.Terrain.SurfaceAt(mid.X, mid.Z);
+                Assert.True(MathF.Abs(mid.Y - surface) < 0.01f, $"ground at {mid} strays {mid.Y - surface:F3} m from the surface");
+                Assert.True(MathF.Min(a.Y, MathF.Min(b.Y, c.Y)) >= -TerrainMap.GroundDrop - 1e-3f, $"ground near {mid} sinks below the lowlands");
+                points++;
             }
-
-            Assert.True(cell.Top >= 0f && cell.Top <= Config.TerrainMaxHeight, $"cell ({i}, {j}) at {cell.Top} is out of range");
-            Assert.True(MathF.Abs(cell.Top / Config.TerraceStep - MathF.Round(cell.Top / Config.TerraceStep)) < 1e-4f,
-                $"cell ({i}, {j}) at {cell.Top} is not on a terrace");
         }
+
+        Assert.True(points > 500, "too few ground triangles checked");
     }
 
     [Test]
@@ -356,12 +368,12 @@ public static class TerrainTests
         for (int z = -3000; z <= 3000; z += 50)
         for (int x = -3000; x <= 3000; x += 50)
         {
-            levels.Add(heightfield.Level(x, z));
+            levels.Add(MathF.Floor(heightfield.Height(x, z) / 4f) * 4f);
         }
 
         Assert.True(levels.Contains(0f), "no lowlands at street level");
         Assert.True(levels.Max() >= 32f, $"highest ground is only {levels.Max()} m");
-        Assert.True(levels.Count >= 8, $"only {levels.Count} terrace levels");
+        Assert.True(levels.Count >= 8, $"only {levels.Count} four-meter bands of height");
     }
 
     [Test]
@@ -589,18 +601,25 @@ public static class TerrainTests
     [Test]
     public static void BuildingsStandOnTheGround()
     {
-        var gen = new CityGenerator(Config, 2026);
-        int onSlopes = 0, total = 0;
+        // A building stands on the highest ground under it and its walls reach below the lowest
+        // ground along its edges (the ground under it is left out, so a gap would show).
+        var gen = new CityGenerator(Config, 1337);
+        int total = 0;
         for (int cz = -4; cz <= 4; cz++)
         for (int cx = -4; cx <= 4; cx++)
         {
             foreach (var b in gen.PlanColumn(cx, cz).Buildings)
             {
                 total++;
-                float ground = gen.Terrain.SurfaceAt(b.Footprint.Center.X, b.Footprint.Center.Y);
-                Assert.True(b.BaseLow <= ground + 1e-3f && ground <= b.BaseHigh + 1e-3f,
-                    $"building at {b.Footprint.Center} spans {b.BaseLow}-{b.BaseHigh} but the ground there is {ground}");
-                if (b.BaseHigh > b.BaseLow) onSlopes++;
+                var c = b.Footprint.Corners();
+                for (int k = 0; k < 4; k++)
+                for (float t = 0f; t < 1f; t += 0.125f)
+                {
+                    var p = Vector2.Lerp(c[k], c[(k + 1) % 4], t);
+                    float ground = gen.Terrain.SurfaceAt(p);
+                    Assert.True(b.BaseLow <= ground - 0.3f, $"building {b.Id}'s walls stop at {b.BaseLow}, above the ground at {p} ({ground})");
+                    Assert.True(ground <= b.BaseHigh + 0.05f, $"ground at {p} rises above building {b.Id}'s ground floor");
+                }
             }
         }
 
@@ -608,36 +627,166 @@ public static class TerrainTests
     }
 
     [Test]
-    public static void TerraceRampsClimbExactlyOneStepOntoOpenGround()
+    public static void GroundIsWalkableEverywhere()
     {
-        var gen = new CityGenerator(Config, 2026);
-        int ramps = 0;
+        // No pit or ledge in the open ground: every triangle is a slope the player can walk up.
+        var gen = new CityGenerator(Config, 1337);
+        float steepest = 0f;
         for (int cz = -6; cz <= 6; cz++)
         for (int cx = -6; cx <= 6; cx++)
         {
-            foreach (var r in gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind == BlockKind.Ramp))
+            var g = gen.PlanColumn(cx, cz).Ground;
+            for (int k = 0; k < g.Positions.Length; k += 3)
             {
-                ramps++;
-                var (di, dj) = r.Rise switch
-                {
-                    RampRise.TowardPositiveZ => (0, 1),
-                    RampRise.TowardNegativeZ => (0, -1),
-                    RampRise.TowardPositiveX => (1, 0),
-                    _ => (-1, 0),
-                };
-
-                // The upper of the ramp's two cells is the one nearer the next terrace.
-                float cell = Config.TerrainCellSize;
-                var c = r.Bounds.Center;
-                var (i, j) = gen.Terrain.CellAt(c.X + di * cell * 0.5f, c.Z + dj * cell * 0.5f);
-                var run = r.Bounds.Size;
-                Assert.True(MathF.Abs(MathF.Max(run.X, run.Z) - 2f * cell) < 1e-3f, $"ramp run is {MathF.Max(run.X, run.Z)} m, not two cells");
-                Assert.True(MathF.Abs(r.Bounds.Min.Y - gen.Terrain.Cell(i, j).Top) < 1e-3f, "ramp does not start on its cell");
-                Assert.True(MathF.Abs(r.Bounds.Max.Y - gen.Terrain.Cell(i + di, j + dj).Top) < 1e-3f, "ramp does not reach the next terrace");
+                var n = Vector3.Normalize(Vector3.Cross(g.Positions[k + 1] - g.Positions[k], g.Positions[k + 2] - g.Positions[k]));
+                steepest = MathF.Max(steepest, MathF.Acos(MathF.Abs(n.Y)) * 180f / MathF.PI);
             }
         }
 
-        Assert.True(ramps > 0, "no terrace ramps in a 13x13 chunk area");
+        Assert.True(steepest < 35f, $"a ground triangle slopes {steepest:F0}°");
+        Assert.True(steepest > 5f, "the ground is flat everywhere: no hills in the sample");
+    }
+
+    [Test]
+    public static void GroundMeetsAcrossChunkBorders()
+    {
+        // Along every border between two columns, wherever both have ground, it is at the same height.
+        var gen = new CityGenerator(Config, 1337);
+        int compared = 0;
+        for (int cz = -3; cz <= 3; cz++)
+        for (int cx = -3; cx < 3; cx++)
+        {
+            var west = new GroundProbe(gen.PlanColumn(cx, cz).Ground);
+            var east = new GroundProbe(gen.PlanColumn(cx + 1, cz).Ground);
+            var southWest = new GroundProbe(gen.PlanColumn(cz, cx).Ground);
+            var northEast = new GroundProbe(gen.PlanColumn(cz, cx + 1).Ground);
+            float border = (cx + 1) * Config.ChunkSize;
+            for (float t = 0.13f; t < Config.ChunkSize; t += 0.5f)
+            {
+                compared += Compare(west, east, new Vector2(border, cz * Config.ChunkSize + t));
+                compared += Compare(southWest, northEast, new Vector2(cz * Config.ChunkSize + t, border));
+            }
+        }
+
+        Assert.True(compared > 1000, $"only {compared} border points compared");
+
+        static int Compare(GroundProbe a, GroundProbe b, Vector2 p)
+        {
+            if (a.HeightAt(p) is not { } ha || b.HeightAt(p) is not { } hb) return 0;
+            Assert.True(MathF.Abs(ha - hb) < 1e-3f, $"the ground steps {hb - ha:F4} m across the chunk border at {p}");
+            return 1;
+        }
+    }
+
+    [Test]
+    public static void WhatIsDugIntoTheGroundIsWalled()
+    {
+        // Parking lots and stairwell pits are cut out of the ground; a retaining wall rings every
+        // cut, reaching above the ground outside it, and no ground is left inside.
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(Config, seed);
+            int cuts = 0, tall = 0;
+            for (int cz = -8; cz <= 8; cz++)
+            for (int cx = -8; cx <= 8; cx++)
+            {
+                var plan = gen.PlanColumn(cx, cz);
+                var walls = new List<Block>();
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    walls.AddRange(gen.PlanColumn(cx + dx, cz + dz).Blocks.Where(b => b.Kind == BlockKind.RetainingWall));
+                }
+
+                var holes = plan.Parking.Select(s => s.Lot).ToList();
+                foreach (var hole in holes)
+                {
+                    cuts++;
+                    var c = hole.Corners();
+                    for (int k = 0; k < 4; k++)
+                    for (float t = 0.05f; t < 1f; t += 0.1f)
+                    {
+                        var edge = Vector2.Lerp(c[k], c[(k + 1) % 4], t);
+                        var inside = edge + Vector2.Normalize(hole.Center - edge) * 0.1f;
+                        float ground = gen.Terrain.SurfaceAt(edge);
+                        var wall = walls.Where(w => w.Footprint.Contains(inside)).ToList();
+                        Assert.True(wall.Count > 0, $"seed {seed}: no retaining wall at {edge} around the parking at {hole.Center}");
+                        float top = wall.Max(w => WallTopAt(w, inside));
+                        Assert.True(top >= ground + 0.03f, $"seed {seed}: the wall at {edge} stops {ground - top:F2} m short of the ground");
+                        if (top - ground > 0.9f) tall++;
+                    }
+                }
+
+                // No ground left inside a cut (whichever column it falls in).
+                var probe = new GroundProbe(plan.Ground);
+                foreach (var hole in holes)
+                {
+                    var inner = hole.Shrink(0.05f);
+                    for (float u = -0.9f; u <= 0.9f; u += 0.3f)
+                    for (float v = -0.9f; v <= 0.9f; v += 0.3f)
+                    {
+                        var p = inner.ToWorld(new Vector2(u * inner.HalfExtents.X, v * inner.HalfExtents.Y));
+                        if (!Config.ChunkRect(cx, cz).Contains(p)) continue;
+                        Assert.True(probe.HeightAt(p) is null, $"seed {seed}: ground left inside the parking at {hole.Center}");
+                    }
+                }
+            }
+
+            Assert.True(cuts >= 5, $"seed {seed}: only {cuts} parking sites to check");
+            Assert.True(tall > 0, $"seed {seed}: no wall stands a parapet above the ground anywhere");
+        }
+
+        static float WallTopAt(Block wall, Vector2 p)
+        {
+            var local = wall.Footprint.ToLocal(p);
+            var h = wall.Footprint.HalfExtents;
+            float u = Math.Clamp((local.X + h.X) / (2f * h.X), 0f, 1f), v = Math.Clamp((local.Y + h.Y) / (2f * h.Y), 0f, 1f);
+            // Corners (-x,-z), (+x,-z), (+x,+z), (-x,+z): close enough to the two-triangle top for a check.
+            return (1 - u) * (1 - v) * wall.TopAt(0) + u * (1 - v) * wall.TopAt(1) + u * v * wall.TopAt(2) + (1 - u) * v * wall.TopAt(3);
+        }
+    }
+}
+
+/// <summary>Looks up the height of a ground mesh at a point (the highest triangle over it, if any).</summary>
+internal sealed class GroundProbe
+{
+    private readonly Vector3[] _p;
+    private readonly Dictionary<(int, int), List<int>> _buckets = new();
+
+    public GroundProbe(params GroundMesh[] meshes)
+    {
+        _p = meshes.SelectMany(m => m.Positions).ToArray();
+        for (int k = 0; k < _p.Length; k += 3)
+        {
+            float minX = MathF.Min(_p[k].X, MathF.Min(_p[k + 1].X, _p[k + 2].X)), maxX = MathF.Max(_p[k].X, MathF.Max(_p[k + 1].X, _p[k + 2].X));
+            float minZ = MathF.Min(_p[k].Z, MathF.Min(_p[k + 1].Z, _p[k + 2].Z)), maxZ = MathF.Max(_p[k].Z, MathF.Max(_p[k + 1].Z, _p[k + 2].Z));
+            for (int z = (int)MathF.Floor(minZ / 2f); z <= (int)MathF.Floor(maxZ / 2f); z++)
+            for (int x = (int)MathF.Floor(minX / 2f); x <= (int)MathF.Floor(maxX / 2f); x++)
+            {
+                if (!_buckets.TryGetValue((x, z), out var list)) _buckets[(x, z)] = list = new List<int>();
+                list.Add(k);
+            }
+        }
+    }
+
+    public float? HeightAt(Vector2 q)
+    {
+        if (!_buckets.TryGetValue(((int)MathF.Floor(q.X / 2f), (int)MathF.Floor(q.Y / 2f)), out var list)) return null;
+        float? best = null;
+        foreach (int k in list)
+        {
+            Vector2 a = new(_p[k].X, _p[k].Z), b = new(_p[k + 1].X, _p[k + 1].Z), c = new(_p[k + 2].X, _p[k + 2].Z);
+            float det = (b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y);
+            if (MathF.Abs(det) < 1e-9f) continue;
+            float wb = ((q.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (q.Y - a.Y)) / det;
+            float wc = ((b.X - a.X) * (q.Y - a.Y) - (q.X - a.X) * (b.Y - a.Y)) / det;
+            float wa = 1f - wb - wc;
+            if (wa < -1e-5f || wb < -1e-5f || wc < -1e-5f) continue;
+            float h = wa * _p[k].Y + wb * _p[k + 1].Y + wc * _p[k + 2].Y;
+            if (best is null || h > best) best = h;
+        }
+
+        return best;
     }
 }
 
@@ -655,11 +804,11 @@ public static class EntranceTests
     public static void EntrancesShowUpAcrossTheCity()
     {
         var flat = EntrancesIn(new CityGenerator(Config, 2026), 0, 0, 10);
-        Assert.True(flat.Count >= 15, $"only {flat.Count} entrances in 21x21 chunks");
-        Assert.True(flat.Count(p => p.Entrance.Kind == EntranceKind.Stairwell) >= 10, "too few stairwells");
+        Assert.True(flat.Count >= 10, $"only {flat.Count} entrances in 21x21 chunks");
 
-        var hilly = EntrancesIn(new CityGenerator(Config, 1337), -6, 6, 20);
-        Assert.True(hilly.Any(p => p.Entrance.Kind == EntranceKind.HillsidePortal), "no hillside portal around the hilly spawn");
+        var hilly = EntrancesIn(new CityGenerator(Config, 1337), -6, 6, 10);
+        Assert.True(hilly.Count >= 5, $"only {hilly.Count} entrances around the hilly spawn");
+        Assert.True(flat.Concat(hilly).All(p => p.Entrance.Kind == EntranceKind.Stairwell), "hillside portals are no longer built");
     }
 
     [Test]
@@ -682,22 +831,29 @@ public static class EntranceTests
     [Test]
     public static void StairwellPitsAreDugByEveryChunkTheyReach()
     {
+        // Every column the pit reaches leaves its ground out there; the owner lays the pit floor.
         var gen = new CityGenerator(Config, 2026);
-        foreach (var (_, e) in EntrancesIn(gen, 0, 0, 8).Where(p => p.Entrance.Kind == EntranceKind.Stairwell))
+        int pits = 0;
+        foreach (var (plan, e) in EntrancesIn(gen, 0, 0, 8))
         {
+            pits++;
             foreach (var (i, j) in e.PitCells())
             {
-                var center = gen.Terrain.CellRect(i, j).Center;
-                var owner = ChunkCoord.FromWorld(center.X, 0f, center.Y, Config);
-                var ground = gen.PlanColumn(owner.X, owner.Z).Blocks
-                    .Where(b => b.Kind == BlockKind.Ground && b.Footprint.Contains(center))
-                    .ToList();
+                var rect = gen.Terrain.CellRect(i, j);
+                foreach (var p in new[] { rect.Center, new Vector2(rect.MinX + 0.2f, rect.MinZ + 0.2f), new Vector2(rect.MaxX - 0.2f, rect.MaxZ - 0.2f) })
+                {
+                    var owner = ChunkCoord.FromWorld(p.X, 0f, p.Y, Config);
+                    Assert.True(new GroundProbe(gen.PlanColumn(owner.X, owner.Z).Ground).HeightAt(p) is null,
+                        $"ground left in the pit at {p}");
+                }
 
-                Assert.Equal(1, ground.Count, $"pit cell ({i}, {j}) has {ground.Count} ground blocks");
-                Assert.True(MathF.Abs(ground[0].Bounds.Max.Y - e.FloorY) < 1e-3f,
-                    $"pit cell ({i}, {j}) is at {ground[0].Bounds.Max.Y}, not dug to {e.FloorY}");
+                var floor = plan.Blocks.Where(b => b.Kind == BlockKind.Ground && b.Footprint.Contains(rect.Center)).ToList();
+                Assert.Equal(1, floor.Count, $"pit cell ({i}, {j}) has {floor.Count} floors");
+                Assert.True(MathF.Abs(floor[0].Bounds.Max.Y - e.FloorY) < 1e-3f, $"pit cell ({i}, {j}) floor is at {floor[0].Bounds.Max.Y}, not {e.FloorY}");
             }
         }
+
+        Assert.True(pits > 0, "no stairwells in the sample");
     }
 
     [Test]
@@ -709,13 +865,14 @@ public static class EntranceTests
         for (int cz = -9; cz <= 9; cz++)
         for (int cx = -9; cx <= 9; cx++)
         {
-            blockers.AddRange(gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind is BlockKind.Building or BlockKind.HighwayPillar or BlockKind.Ramp));
+            // (A pit's own wall rings it outside its cells, so any wall inside them is someone else's.)
+            blockers.AddRange(gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind is BlockKind.Building or BlockKind.HighwayPillar
+                or BlockKind.GarageDeck or BlockKind.ParkingLot or BlockKind.RetainingWall));
         }
 
         foreach (var e in entrances)
         {
-            var cells = e.Kind == EntranceKind.Stairwell ? e.PitCells() : new[] { e.Cell, e.Step(-1) };
-            foreach (var (i, j) in cells)
+            foreach (var (i, j) in e.PitCells())
             {
                 var box = new Obb2(gen.Terrain.CellRect(i, j).Center, new Vector2(Config.TerrainCellSize * 0.5f - 0.1f), 0f);
                 var hit = blockers.FirstOrDefault(b => b.Footprint.Overlaps(box));
@@ -736,29 +893,18 @@ public static class EntranceTests
             Assert.True(MathF.Abs(stairs.Bounds.Max.Y - e.GroundY) < 1e-3f && MathF.Abs(stairs.Bounds.Min.Y - e.FloorY) < 1e-3f,
                 "stairs do not run from the ground to the pit floor");
 
-            // The stairs start at the verge, level with it.
-            var verge = e.Step(-1);
-            Assert.True(gen.Terrain.Cell(verge.I, verge.J).UnderRoad, "stairwell does not open onto a street verge");
-            float vergeY = gen.Roads.StreetHeight(gen.Terrain.CellRect(verge.I, verge.J).Center);
-            Assert.True(MathF.Abs(vergeY - e.GroundY) < 1.5f, $"stairs start {e.GroundY - vergeY:F1} m off the verge");
+            // The stairs open onto the street side, level with the ground there.
+            var before = e.Step(-1);
+            Assert.True(gen.Terrain.IsPaved(before.I, before.J), "stairwell does not open toward a street");
+            var face = (gen.Terrain.CellRect(before.I, before.J).Center + gen.Terrain.CellRect(e.Cell.I, e.Cell.J).Center) * 0.5f;
+            float groundThere = gen.Terrain.SurfaceAt(face);
+            Assert.True(e.GroundY >= groundThere - 1e-3f && e.GroundY - groundThere < 0.2f, $"stairs start {e.GroundY - groundThere:F2} m off the ground beside them");
             checkedStairs++;
         }
 
         Assert.True(checkedStairs > 0, "no stairwells in the sample");
     }
 
-    [Test]
-    public static void PortalDoorsFitTheirWalls()
-    {
-        var gen = new CityGenerator(Config, 1337);
-        foreach (var (plan, e) in EntrancesIn(gen, -6, 6, 20).Where(p => p.Entrance.Kind == EntranceKind.HillsidePortal))
-        {
-            var face = (gen.Terrain.CellRect(e.Cell.I, e.Cell.J).Center + gen.Terrain.CellRect(e.Step(-1).I, e.Step(-1).J).Center) * 0.5f;
-            var door = plan.Blocks.Single(b => b.Kind == BlockKind.EntranceDoor && Vector2.Distance(b.Footprint.Center, face) < 0.5f);
-            Assert.True(door.Bounds.Max.Y <= e.GroundY - 0.4f, "portal door pokes above its wall");
-            Assert.True(door.Bounds.Max.Y - e.FloorY >= 2.5f, $"portal door is only {door.Bounds.Max.Y - e.FloorY:F1} m tall");
-        }
-    }
 }
 
 public static class GeometryTests
@@ -824,25 +970,28 @@ public static class PavingTests
     public static void OverlappingPavingStaysInItsLayers()
     {
         // Columns at the foot of a hill, where paving used to poke through paving. Roads must stay
-        // on top of sidewalks and verges, and roads overlapping roads must agree.
+        // on top of sidewalks, sidewalks on top of the ground, and roads overlapping roads must agree.
         var gen = new CityGenerator(Config, 1337);
         var tiles = new List<(Block Block, Vector2[] Corners, int Layer)>();
+        var meshes = new List<GroundMesh>();
         for (int cz = 1; cz <= 3; cz++)
         for (int cx = 1; cx <= 3; cx++)
         {
+            meshes.Add(gen.PlanColumn(cx, cz).Ground);
             foreach (var b in gen.PlanColumn(cx, cz).Blocks.Where(b => b.IsDraped))
             {
                 var corners = b.Footprint.Corners();
                 int layer = b.Kind switch
                 {
                     BlockKind.Road => 2,
-                    BlockKind.Sidewalk when b.TopAt(0) - gen.Roads.StreetHeight(corners[0]) < -0.045f => 0, // verge
                     BlockKind.Sidewalk => 1,
                     _ => -1,
                 };
                 if (layer >= 0) tiles.Add((b, corners, layer));
             }
         }
+
+        var ground = new GroundProbe(meshes.ToArray());
 
         var area = Config.ChunkRect(2, 2).Expand(-1f);
         Span<float> highest = stackalloc float[3];
@@ -853,6 +1002,7 @@ public static class PavingTests
             var p = new Vector2(x, z);
             highest.Fill(float.NaN);
             lowest.Fill(float.NaN);
+            if (ground.HeightAt(p) is { } g) highest[0] = lowest[0] = g;
             foreach (var (block, corners, layer) in tiles)
             {
                 if (TopAt(block, corners, p) is not { } top) continue;
@@ -1048,128 +1198,6 @@ public static class ParkingTests
         }
 
         Assert.True(checkedGarages >= 3, $"only {checkedGarages} garages to check");
-    }
-}
-
-public static class TerrainCleanupTests
-{
-    [Test]
-    public static void NoSquarePitsOrTrenchesBesideStreets()
-    {
-        // A ground cell lower than the cells on both sides of it, with paving on one of those
-        // sides, was a square cutout beside the street. Those are paved over now.
-        var gen = new CityGenerator(WorldConfig.Default, 1337);
-        var t = gen.Terrain;
-        for (int j = -96; j < 96; j++)
-        for (int i = -96; i < 96; i++)
-        {
-            var c = t.Cell(i, j);
-            if (c.UnderRoad) continue;
-
-            foreach (var ((ai, aj), (bi, bj)) in new[] { ((1, 0), (-1, 0)), ((0, 1), (0, -1)) })
-            {
-                var a = t.Cell(i + ai, j + aj);
-                var b = t.Cell(i + bi, j + bj);
-                bool trench = a.Top > c.Top + 0.5f && b.Top > c.Top + 0.5f;
-                Assert.True(!trench || !(a.UnderRoad || b.UnderRoad), $"cell ({i}, {j}) is a {MathF.Min(a.Top, b.Top) - c.Top:F1} m trench beside a street");
-            }
-        }
-    }
-
-    [Test]
-    public static void TerraceRampsSitOnStraightWallsAndKeepApart()
-    {
-        var gen = new CityGenerator(WorldConfig.Default, 7);
-        var config = WorldConfig.Default;
-        var ramps = new List<(int I, int J, int Di, int Dj)>();
-        for (int cz = -6; cz < 6; cz++)
-        for (int cx = -6; cx < 6; cx++)
-        {
-            foreach (var b in gen.PlanColumn(cx, cz).Blocks.Where(b => b.Kind == BlockKind.Ramp))
-            {
-                var (di, dj) = b.Rise switch
-                {
-                    RampRise.TowardPositiveX => (1, 0),
-                    RampRise.TowardNegativeX => (-1, 0),
-                    RampRise.TowardPositiveZ => (0, 1),
-                    _ => (0, -1),
-                };
-
-                // The foot cell is the run's cell nearest the wall it climbs.
-                var top = new System.Numerics.Vector2(b.Bounds.Center.X, b.Bounds.Center.Z) + new System.Numerics.Vector2(di, dj) * (config.TerrainCellSize * 0.5f);
-                var (i, j) = gen.Terrain.CellAt(top.X, top.Y);
-                ramps.Add((i, j, di, dj));
-
-                foreach (int side in new[] { -1, 1 })
-                {
-                    int si = i + dj * side, sj = j + di * side;
-                    var foot = gen.Terrain.Cell(si, sj);
-                    var wall = gen.Terrain.Cell(si + di, sj + dj);
-                    Assert.True(!foot.UnderRoad && !wall.UnderRoad && MathF.Abs(wall.Top - foot.Top - config.TerraceStep) < 0.01f,
-                        $"the ramp at ({i}, {j}) is not in the middle of a straight terrace wall");
-                }
-            }
-        }
-
-        Assert.True(ramps.Count >= 10, $"only {ramps.Count} terrace ramps in 0.6 km² of seed 7");
-        foreach (var a in ramps)
-        foreach (var b in ramps)
-        {
-            if (a == b || (a.Di, a.Dj) != (b.Di, b.Dj)) continue;
-            bool sameWallRow = a.Di == 0 ? a.J == b.J : a.I == b.I;
-            int apart = a.Di == 0 ? Math.Abs(a.I - b.I) : Math.Abs(a.J - b.J);
-            Assert.True(!sameWallRow || apart > 5, $"terrace ramps at ({a.I}, {a.J}) and ({b.I}, {b.J}) crowd the same wall");
-        }
-    }
-}
-
-public static class StairTests
-{
-    [Test]
-    public static void StairsLeadSomewhereAndStayClearOfEverything()
-    {
-        // Every terrace staircase: nothing solid in its run (no highway pillar, building, garage or
-        // parking), and level ground beyond its top, not another wall or a building.
-        var config = WorldConfig.Default;
-        foreach (ulong seed in new ulong[] { 1337, 7 })
-        {
-            var gen = new CityGenerator(config, seed);
-            var blocks = new List<Block>();
-            for (int cz = -8; cz < 8; cz++)
-            for (int cx = -8; cx < 8; cx++)
-            {
-                blocks.AddRange(gen.PlanColumn(cx, cz).Blocks);
-            }
-
-            var blockers = blocks.Where(b => b.Kind is BlockKind.HighwayPillar or BlockKind.Building or BlockKind.GarageDeck
-                or BlockKind.GaragePillar or BlockKind.ParkingLot).ToList();
-            int stairs = 0;
-            foreach (var slope in blocks.Where(b => b.Kind == BlockKind.Ramp))
-            {
-                stairs++;
-                var (di, dj) = slope.Rise switch
-                {
-                    RampRise.TowardPositiveX => (1, 0),
-                    RampRise.TowardNegativeX => (-1, 0),
-                    RampRise.TowardPositiveZ => (0, 1),
-                    _ => (0, -1),
-                };
-
-                var run = slope.Footprint.Shrink(0.3f);
-                var hit = blockers.FirstOrDefault(b => b.Footprint.Overlaps(run, tolerance: 0f)
-                                                       && b.Bounds.Max.Y > slope.Bounds.Min.Y && b.Bounds.Min.Y < slope.Bounds.Max.Y);
-                Assert.True(hit == default, $"seed {seed}: stairs at {slope.Footprint.Center} run into a {hit.Kind}");
-
-                // The cell past the top landing (the slope ends half a tread short of the top cell's far edge).
-                var center = new Vector2(slope.Bounds.Center.X, slope.Bounds.Center.Z) + new Vector2(di, dj) * (config.TerrainCellSize * 2f + 0.2f);
-                var (i, j) = gen.Terrain.CellAt(center.X, center.Y);
-                var beyond = gen.Terrain.Cell(i, j);
-                Assert.True(MathF.Abs(beyond.Top - slope.Bounds.Max.Y) < 0.6f,
-                    $"seed {seed}: stairs at {slope.Footprint.Center} climb onto a ledge: the ground beyond the top is at {beyond.Top}, not {slope.Bounds.Max.Y}");
-            }
-
-            Assert.True(stairs >= 5, $"seed {seed}: only {stairs} terrace stairs to check");
-        }
     }
 }
 

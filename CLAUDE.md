@@ -10,8 +10,8 @@ See README.md for setup and docs/design.md for the design direction.
   build and test without the Godot SDK, and may later run on a headless co-op server.
   `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
   `.Infrastructure.cs` (terrain, streets, highways), `.Lots.cs` (lot field, conflict rule,
-  buildings), `.Parking.cs` (surface lots, garages), `.Connectors.cs` (catwalks, terrace
-  ramps) and `Entrances.cs`.
+  buildings), `.Parking.cs` (surface lots, garages), `.Walls.cs` (retaining walls),
+  `.Connectors.cs` (catwalks, stairs) and `Entrances.cs`; the ground mesh is `Ground.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
   collision; they hold no generation rules.
 - `tests/Deniable.Generation.Tests/`: a dependency-free test runner. Add a public
@@ -52,40 +52,44 @@ See README.md for setup and docs/design.md for the design direction.
   3 m, local blocks about 72 m. The player walks at 4 m/s, sprints at 7.5, sees 60 degrees
   vertically (about 90 across 16:9). Faster movement or a wider view makes the city look
   like a model, so check scale with these settings before changing dimensions.
-- Terrain: `Heightfield` is the natural ground (pure noise, eased into 0..64 m by
-  `SoftClamp` so it has no creases: paving cannot follow a crease); `TerrainMap` is the built
-  ground of 4 m cells, each flat at a 4 m terrace level, computed a chunk-sized block at a
-  time. Street height is a function of position alone (`RoadNetwork.StreetHeight`, the
-  smooth unterraced ground), so crossing and meeting streets always agree. Cells under a
-  street or its sidewalks become paved verges, draped just under the sidewalk
-  (`TerrainMap.VergeDrop`), so the ground slopes with the street instead of stepping;
-  terrain yields to streets, never the other way round. Verge cells wholly under one piece of a street's own paving,
-  with paved cells all round, are `Hidden` and not built; flat ground cells of one height are
-  merged into larger boxes (`AddTerrain`). A ground cell squeezed between
-  paving and higher ground, or boxed in by paving, is paved too (`TerrainMap.CloseGaps`,
-  worked out with a margin around each block so blocks agree); otherwise it showed as a
-  square pit beside the street.
+- Ground: `Heightfield` is the natural surface (pure noise, eased into 0..64 m by `SoftClamp` so
+  it has no creases; at most about 20° steep, so all of it is walkable). Streets are draped over
+  it exactly (`RoadNetwork.StreetHeight` is the heightfield), so crossing and meeting streets
+  always agree. The ground runs `TerrainMap.GroundDrop` (8 cm) under it, 5 cm under the
+  sidewalks: a curb the player walks up. It is not blocks but a mesh per column
+  (`GroundBuilder`, `ColumnPlan.Ground`): a point every `GroundGridSpacing` (2 m), within a
+  centimeter of the surface, smooth normals from the surface, dead-flat cells merged. Each
+  triangle belongs to the band holding its lowest point, never below band 0.
+  - Holes: whatever is dug in (parking lots, stairwell pits) is cut out of every column's ground
+    it reaches, exactly (triangles clipped, pieces kept in their triangle's plane), and ringed
+    by a `RetainingWall` (`AddRetainingWall`) whose top follows the ground outside, with a
+    parapet where the ground outside stands 0.3 m or more above or below the floor inside.
+  - Covers: cells wholly inside a building's footprint are left out; buildings reach
+    `FoundationDepth` below the lowest ground along their edges, so no gap shows.
+  - Holes and covers come from the lot field (`UseOf`: what each lot became, decided from the
+    lot alone and cached with its verdict) and the entrances, never from a neighbor's output.
+  - Written without value tuples of vectors or tuple swaps: the optimizing .NET 8 JIT corrupted
+    a `Vector3` swapped inside a tuple there, at random (only with full optimization). Tests
+    and tools that compare runs should also run with `DOTNET_TieredCompilation=0`.
+  - `TerrainMap` also keeps the 4 m site cells (`TerrainCellSize`) that undercity entrances
+    are laid out on, and which of them street paving touches (`IsPaved`).
 - Stairs (`AddStairs`): about 20 cm risers drawn as solid steps (`Stairs`, drawn but not
-  solid) with side walls (`StairWall`), over a smooth slope people actually walk on (`Ramp`
-  for terrace stairs, `EntranceStairs` for stairwells: solid but never drawn), since the
-  player cannot climb steps. The slope is shifted half a tread toward the foot so the steps
-  stay within half a riser of it. Garage ramps (`GarageRamp`) stay smooth and drawn, for cars,
-  with low side walls.
-- Terrace stairs go only in the middle of straight terrace walls (the cells either side face
-  the same wall), with level open ground two cells deep at both ends and no highway pillar
-  spot near the stairs or their ends; along each wall only the best-scoring spot within 5
-  cells either way gets one (`AddTerraceRamps`, `RampScore`). Highways have their own height surface
+  solid) over a smooth slope people actually walk on (`EntranceStairs`: solid but never
+  drawn), since the player cannot climb steps; optional side walls (`StairWall`). The slope is
+  shifted half a tread toward the foot so the steps stay within half a riser of it. Garage ramps
+  (`GarageRamp`) stay smooth and drawn, for cars, with low side walls. (Terrace stairs and their
+  `Ramp` kind are gone with the terraces.) Highways have their own height surface
   (`RoadNetwork.HighwayHeight`: 30 m above the ground averaged over a wide cross).
-- Sloped surfaces are `Block.Rise` shapes: wedges (terrace ramps and stairs, flat
+- Sloped surfaces are `Block.Rise` shapes: wedges (stairs and ramps, flat
   underneath) and draped slabs (`RampRise.PerCorner`: each top corner at its own height,
   the underside `Thickness` below). `Block.TopAt` / `BottomAt` give every corner's heights; the
   mesh builder uses them, splitting tops into triangles (0, 1, 2) and (0, 2, 3). Sloped
   shapes are never cut at band boundaries; they belong to the band holding their base.
-- Every paved surface (roads, sidewalks, verges, junction pads, highway decks and their
+- Every paved surface (roads, sidewalks, junction pads, highway decks and their
   junction pads) is draped over its height surface in tiles of at most 8 m, split further
   where the surface curves until each tile is within 4 mm of it (`AddDraped`). Overlapping
   paving therefore agrees within about a centimeter, and the layers stay apart: roads 2 cm
-  above the surface, sidewalks 3 cm below, verges 6 cm below. `PavingTests` checks this.
+  above the surface, sidewalks 3 cm below, the ground 8 cm below. `PavingTests` checks this.
 - Road pieces end exactly at their joints (no end extension); the outside of each bend is
   filled by a bevel piece (`Obb2.Joint`), so nothing overlaps or pokes out along a curve.
 - Local streets never stop beside an arterial (`RoadNetwork.MeetArterial`): a dead end
@@ -99,8 +103,10 @@ See README.md for setup and docs/design.md for the design direction.
   frontage slots (30 to 38 m wide, laid out in `AddLots` on their own random stream). They
   are decks 3.2 m apart joined by switchback ramps (`GarageRamp`), with a 7 m turning bay at
   each end and the two ramp lanes a car's turning circle (6 m radius) apart, each deck holed
-  and railed over the ramp arriving from below; `ParkingTests` checks every garage can be climbed. Parking stands on lots spanning
-  at most one terrace and clears the street paving under its front edge by at most 10 cm.
+  and railed over the ramp arriving from below; `ParkingTests` checks every garage can be climbed.
+  The ground deck is level with the sidewalk at the middle of the lot's front (the driveway), so
+  the street may climb at most 5% along the front; behind it the lot is dug up to 8 m into the
+  hill or raised up to 5 m on a foundation. The whole lot is cut out of the ground and walled.
 - Intersections get one 16-sided pad each (eight strips, see `AddRoundPad`), deduplicated
   per junction point; streets meeting there computed that point identically.
 - Generation runs in stages, connections first: infrastructure, massing, connectors,
@@ -133,11 +139,14 @@ See README.md for setup and docs/design.md for the design direction.
 ## Known gaps / next steps
 
 - Undercity entrances exist (`Entrances.cs`) but lead nowhere yet: sealed doors. Each
-  160 m region picks its best street-side spot: a hillside portal (a door in a terrace
-  wall reachable on the level from the street; rare, since frontage buildings cover most
-  such walls) or a stairwell (a pit dug one terrace into open ground beside a verge).
-  Their cells are reserved: no buildings, terrace ramps or pillars. The undercity proper
-  (tunnels at fixed depth below y = 0) should start behind these doors.
+  160 m region picks its best street-side spot for a stairwell: a concrete pit dug 4 m into
+  open ground beside a sidewalk (`PitHole`), walled with a parapet on three sides. Their cells
+  are reserved: no buildings or pillars. The undercity proper (tunnels at fixed depth below
+  y = 0) should start behind these doors. Hillside portals (doors in terrace walls) went with
+  the terraces; doors in tall retaining walls could bring them back.
+- More vertical interest, planned: streets that climb more gently than the hills, running
+  through concrete cuttings and over embankments (retaining walls along them); terraced
+  plazas with stairs on steep open ground.
 - Planned next for roads: arterial tunnels through steep hills (keep a gentle grade, bore
   through, portals at both ends); streets passing under buildings; later megastructures
   with roads through them. Catwalks could link to garage decks (they avoid garages now).

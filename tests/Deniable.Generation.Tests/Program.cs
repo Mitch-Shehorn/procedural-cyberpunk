@@ -23,11 +23,14 @@ public static class Assert
 
 public static class Program
 {
-    public static int Main()
+    /// <param name="args">Optional: run only tests whose name contains this text (or any of several, separated by |).</param>
+    public static int Main(string[] args)
     {
+        string[] filters = args.Length > 0 ? args[0].Split('|') : new[] { "" };
         var tests = typeof(Program).Assembly.GetTypes()
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Static))
             .Where(m => m.GetCustomAttribute<TestAttribute>() is not null)
+            .Where(m => filters.Any(f => $"{m.DeclaringType!.Name}.{m.Name}".Contains(f, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(m => m.DeclaringType!.Name).ThenBy(m => m.Name)
             .ToList();
 

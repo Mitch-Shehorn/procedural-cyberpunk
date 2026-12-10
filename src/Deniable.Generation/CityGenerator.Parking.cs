@@ -38,8 +38,22 @@ public sealed partial class CityGenerator
     private const float RailingThickness = 0.1f;
     private const float RampWallThickness = 0.2f;
 
-    /// <summary>Parking stands at most this far above the paving it covers (more, and the lot gets a building).</summary>
-    private const float MaxParkingStep = 0.1f;
+    /// <summary>
+    /// How steeply the street may climb along a parking lot's front. The deck is level with the
+    /// sidewalk at the middle of the front (the driveway); toward the ends the sidewalk rises above
+    /// the deck or falls below it, and the retaining wall stands up there. At 5% the level stretch
+    /// in the middle (within 10 cm) is at least 4 m wide, a lane.
+    /// </summary>
+    private const float MaxParkingFrontGrade = 0.05f;
+
+    /// <summary>How far behind its front a parking deck may be dug into the hill...</summary>
+    private const float MaxParkingCut = 8f;
+
+    /// <summary>...or stand above the falling ground on a foundation.</summary>
+    private const float MaxParkingFill = 5f;
+
+    /// <summary>Points sampled along a lot's front to check it is level.</summary>
+    private const int FrontSamples = 6;
 
     private const float BayWidth = 2.6f;
     private const float BayDepth = 5f;
@@ -47,23 +61,31 @@ public sealed partial class CityGenerator
     private const float BayLineWidth = 0.12f;
 
     /// <summary>
-    /// Whether this lot becomes parking, and what kind. Lots on level ground or across one terrace
-    /// step qualify (on a step, parking stands on the upper level, entered on the level from there,
-    /// with a foundation below). Garages go only on garage-sized slots (see <see cref="AddLots"/>);
+    /// Whether this lot becomes parking, and what kind. The deck is level with the sidewalk at the
+    /// middle of the lot's front, so the street may only climb gently along it; behind it the deck
+    /// may be dug into rising ground or stand on a foundation over falling ground, within limits. Garages go only on garage-sized slots (see <see cref="AddLots"/>);
     /// a slot that cannot hold one becomes a surface lot. Decided from the lot alone.
     /// </summary>
-    private ParkingSite? ChooseParking(LotCandidate lot, Obb2 footprint, float baseLow, float baseHigh)
+    private ParkingSite? ChooseParking(LotCandidate lot)
     {
-        if (baseHigh - baseLow > Config.TerraceStep + 0.01f) return null;
-
-        // Sidewalk and verge paving under the lot's street edge slopes with the street and can
-        // rise above the ground's recorded level; the deck must clear it, by no more than a small step.
-        if (Terrain.StreetSurfaceMaxUnder(footprint) is { } paved)
+        var footprint = lot.Footprint.Shrink(BuildingInset);
+        var (frontA, frontB) = FrontEdge(lot.Footprint, lot.Front);
+        float frontLow = float.MaxValue, frontHigh = float.MinValue;
+        for (int k = 0; k <= FrontSamples; k++)
         {
-            float clear = paved - SidewalkDrop - ParkingSite.DeckLift;
-            if (clear > baseHigh + MaxParkingStep) return null;
-            baseHigh = MathF.Max(baseHigh, clear);
+            float h = Roads.StreetHeight(Vector2.Lerp(frontA, frontB, k / (float)FrontSamples));
+            frontLow = MathF.Min(frontLow, h);
+            frontHigh = MathF.Max(frontHigh, h);
         }
+
+        if (frontHigh - frontLow > MaxParkingFrontGrade * Vector2.Distance(frontA, frontB)) return null;
+
+        // The deck sits DeckLift above this: level with the sidewalk at the middle of the front.
+        float baseHigh = Roads.StreetHeight((frontA + frontB) * 0.5f) - SidewalkDrop;
+        var (low, high) = Terrain.RangeUnder(lot.Footprint);
+        if (high - baseHigh > MaxParkingCut || baseHigh - low > MaxParkingFill) return null;
+
+        float baseLow = MathF.Min(low, baseHigh) - FoundationDepth;
 
         var profile = Districts.GetProfile(footprint.Center.X, footprint.Center.Y);
         var rng = new Rng(Hash(lot.Id, Salt.Parking));
@@ -73,14 +95,33 @@ public sealed partial class CityGenerator
         {
             float room = Config.BandTop(Config.MaxBand) - baseHigh - ParapetHeight - 1f;
             levels = Math.Min(levels, (int)(room / ParkingSite.LevelHeight));
-            if (levels >= 1) return new ParkingSite(frame, lot.Id, ParkingKind.Garage, baseHigh, levels, baseLow);
+            if (levels >= 1) return new ParkingSite(frame, lot.Id, ParkingKind.Garage, baseHigh, levels, baseLow, lot.Footprint, lot.Front);
         }
 
         // A garage slot with no room for a garage is paved instead, if a row of bays fits.
         bool baysFit = MathF.Min(footprint.HalfExtents.X, footprint.HalfExtents.Y) * 2f >= BayDepth + BayAisle + 1f;
         return (lot.GarageSlot || roll < profile.ParkingLotChance) && baysFit
-            ? new ParkingSite(footprint, lot.Id, ParkingKind.SurfaceLot, baseHigh, 0, baseLow)
+            ? new ParkingSite(footprint, lot.Id, ParkingKind.SurfaceLot, baseHigh, 0, baseLow, lot.Footprint, lot.Front)
             : null;
+    }
+
+    /// <summary>The side of a lot facing its street: the edge whose outward direction is closest to <paramref name="front"/>.</summary>
+    private static (Vector2 A, Vector2 B) FrontEdge(Obb2 lot, Vector2 front)
+    {
+        var c = lot.Corners();
+        int best = 0;
+        float bestDot = float.MinValue;
+        for (int k = 0; k < 4; k++)
+        {
+            float d = Vector2.Dot(Vector2.Normalize((c[k] + c[(k + 1) % 4]) * 0.5f - lot.Center), front);
+            if (d > bestDot)
+            {
+                bestDot = d;
+                best = k;
+            }
+        }
+
+        return (c[best], c[(best + 1) % 4]);
     }
 
     /// <summary>The footprint turned so X runs along its long side, if a garage's ramps fit in it.</summary>
@@ -94,12 +135,19 @@ public sealed partial class CityGenerator
         return longEnough && wideEnough ? frame : null;
     }
 
-    private static void AddParking(List<Block> blocks, IEnumerable<ParkingSite> sites)
+    private void AddParking(List<Block> blocks, IEnumerable<ParkingSite> sites)
     {
         foreach (var site in sites)
         {
             if (site.Kind == ParkingKind.SurfaceLot) AddSurfaceLot(blocks, site);
             else AddGarage(blocks, site);
+
+            // The lot is cut out of the ground (see BuildGround); a retaining wall rings it in the
+            // margin between the lot's edge and the deck. It only rises into a parapet where the
+            // ground outside stands well above or below the deck, so the level middle of the front
+            // (the driveway) stays open.
+            float deck = site.DeckTop(0);
+            AddRetainingWall(blocks, site.Lot, BuildingInset, deck, deck, open: null);
         }
     }
 

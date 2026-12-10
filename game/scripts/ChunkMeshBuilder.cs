@@ -45,9 +45,9 @@ public static class ChunkMeshBuilder
         var surfaces = new List<SurfaceArrays>();
         var byMaterial = new Dictionary<(BlockKind, DistrictType), SurfaceArrays>();
 
-        foreach (var block in data.Blocks)
+        SurfaceArrays SurfaceFor(BlockKind kind)
         {
-            var key = MaterialKey(block.Kind, data.District);
+            var key = MaterialKey(kind, data.District);
             if (!byMaterial.TryGetValue(key, out var surface))
             {
                 surface = new SurfaceArrays(key.Item1, key.Item2);
@@ -55,8 +55,16 @@ public static class ChunkMeshBuilder
                 surfaces.Add(surface);
             }
 
+            return surface;
+        }
+
+        foreach (var block in data.Blocks)
+        {
+            var surface = SurfaceFor(block.Kind);
             AddPrism(surface, block, !RestsOnGround(block.Kind));
         }
+
+        if (data.Ground.TriangleCount > 0) AddGround(SurfaceFor(BlockKind.Ground), data.Ground);
 
         // Stair slopes are walked on but not drawn; the steps drawn over them are not collided with.
         int total = 0;
@@ -189,6 +197,30 @@ public static class ChunkMeshBuilder
     /// tops, which need not be flat. Each triangle gets its own normal, facing the side
     /// <paramref name="facing"/> points to.
     /// </summary>
+    /// <summary>
+    /// The ground's triangles, with the smooth normals the generator worked out from the natural
+    /// surface, so hills shade softly instead of facet by facet. The generator winds them
+    /// counterclockwise seen from above; Godot's front faces are clockwise, so two are swapped.
+    /// </summary>
+    private static void AddGround(SurfaceArrays surface, GroundMesh ground)
+    {
+        var p = ground.Positions;
+        var n = ground.Normals;
+        for (int k = 0; k < p.Length; k += 3)
+        {
+            Add(k);
+            Add(k + 2);
+            Add(k + 1);
+        }
+
+        void Add(int v)
+        {
+            surface.Vertices.Add(new Vector3(p[v].X, p[v].Y, p[v].Z));
+            surface.Normals.Add(new Vector3(n[v].X, n[v].Y, n[v].Z));
+            surface.Uvs.Add(Facade.PlainWallUv);
+        }
+    }
+
     private static void AddQuad(SurfaceArrays surface, Vector3 facing, UvFrame uv, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
     {
         AddTriangle(surface, facing, uv, a, b, c);
@@ -239,7 +271,7 @@ public static class ChunkMeshBuilder
     /// touched, so they are neither drawn nor collided with (about a sixth of all triangles).
     /// </summary>
     private static bool RestsOnGround(BlockKind kind) => kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk
-        or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Stairs;
+        or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Stairs or BlockKind.RetainingWall;
 
     /// <summary>Only buildings vary by district; every other kind shares one material.</summary>
     private static (BlockKind, DistrictType) MaterialKey(BlockKind kind, DistrictType district) =>
@@ -297,6 +329,7 @@ public static class ChunkMeshBuilder
         BlockKind.GarageRamp => new Color(0.42f, 0.42f, 0.44f),
         BlockKind.Stairs => new Color(0.46f, 0.46f, 0.49f),
         BlockKind.StairWall => new Color(0.36f, 0.36f, 0.39f),
+        BlockKind.RetainingWall => new Color(0.42f, 0.42f, 0.45f), // board-marked concrete, one day
         BlockKind.GaragePillar => new Color(0.33f, 0.33f, 0.35f),
         BlockKind.GarageWall => new Color(0.46f, 0.46f, 0.48f),
         BlockKind.ParkingLot => new Color(0.17f, 0.17f, 0.19f),

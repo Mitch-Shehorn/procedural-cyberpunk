@@ -31,6 +31,7 @@ Image names say what they show:
 | 14 | 2026-12-08 | [Real stairs](2026-12-08-14-real-stairs/) | #15 |
 | 15 | 2026-12-08 | [Tester demo](2026-12-08-15-tester-demo/) | #16 |
 | 16 | 2026-12-08 | [Cleanup and speed](2026-12-08-16-cleanup-and-speed/) | #17 |
+| 17 | 2026-12-08 | [Smooth terrain](2026-12-08-17-smooth-terrain/) | #18 |
 
 To add an entry, make the next numbered folder, drop the images in with the naming above,
 add a short README, and add a row to this table.

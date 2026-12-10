@@ -13,7 +13,7 @@ public enum BlockKind
     HighwayPillar,
     Earth,
     TunnelFloor,
-    /// <summary>The walkable slope of a staircase (terrace stairs): solid but not drawn; its <see cref="Stairs"/> are drawn instead.</summary>
+    /// <summary>The walkable slope of a staircase: solid but not drawn; its <see cref="Stairs"/> are drawn instead. (Terrace stairs used it; none are built now.)</summary>
     Ramp,
     Ground,
     EntranceDoor,
@@ -34,6 +34,9 @@ public enum BlockKind
 
     /// <summary>The solid side wall of a staircase or car ramp.</summary>
     StairWall,
+
+    /// <summary>A concrete retaining wall around something dug into the ground or raised above it, with a parapet where it drops away.</summary>
+    RetainingWall,
 }
 
 /// <summary>Which way a ramp climbs. A ramp is a wedge inside its bounding box.</summary>
