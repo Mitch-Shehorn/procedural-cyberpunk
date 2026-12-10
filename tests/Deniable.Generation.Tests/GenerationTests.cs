@@ -112,8 +112,10 @@ public static class LayoutTests
     {
         foreach (ulong seed in new ulong[] { 99, 2026 })
         {
+            // Density by ground covered, not count: warehouse districts have few, big buildings.
             var buildings = BuildingsIn(new CityGenerator(Config, seed), -3, 3);
-            Assert.True(buildings.Count > 100, $"only {buildings.Count} buildings in a 7x7 chunk area");
+            float covered = buildings.Sum(b => 4f * b.Footprint.HalfExtents.X * b.Footprint.HalfExtents.Y) / (49f * Config.ChunkSize * Config.ChunkSize);
+            Assert.True(buildings.Count > 60 && covered > 0.08f, $"only {buildings.Count} buildings covering {covered:P0} of a 7x7 chunk area");
 
             for (int i = 0; i < buildings.Count; i++)
             for (int j = i + 1; j < buildings.Count; j++)
@@ -988,7 +990,8 @@ public static class PavingTests
                 var corners = b.Footprint.Corners();
                 int layer = b.Kind switch
                 {
-                    BlockKind.Road or BlockKind.Lane => 2,
+                    BlockKind.Road => 3,
+                    BlockKind.Lane => 2,
                     BlockKind.Sidewalk => 1,
                     _ => -1,
                 };
@@ -999,8 +1002,8 @@ public static class PavingTests
         var ground = new GroundProbe(meshes.ToArray());
 
         var area = Config.ChunkRect(2, 2).Expand(-1f);
-        Span<float> highest = stackalloc float[3];
-        Span<float> lowest = stackalloc float[3];
+        Span<float> highest = stackalloc float[4];
+        Span<float> lowest = stackalloc float[4];
         for (float z = area.MinZ; z < area.MaxZ; z += 0.5f)
         for (float x = area.MinX; x < area.MaxX; x += 0.5f)
         {
@@ -1015,16 +1018,16 @@ public static class PavingTests
                 if (float.IsNaN(lowest[layer]) || top < lowest[layer]) lowest[layer] = top;
             }
 
-            for (int below = 0; below < 3; below++)
-            for (int above = below + 1; above < 3; above++)
+            for (int below = 0; below < 4; below++)
+            for (int above = below + 1; above < 4; above++)
             {
                 if (float.IsNaN(highest[below]) || float.IsNaN(lowest[above])) continue;
                 Assert.True(highest[below] < lowest[above], $"layer {below} pokes through layer {above} at ({x}, {z}) by {highest[below] - lowest[above]} m");
             }
 
-            if (!float.IsNaN(highest[2]))
+            if (!float.IsNaN(highest[3]))
             {
-                Assert.True(highest[2] - lowest[2] < 0.015f, $"overlapping roads disagree by {highest[2] - lowest[2]} m at ({x}, {z})");
+                Assert.True(highest[3] - lowest[3] < 0.015f, $"overlapping roads disagree by {highest[3] - lowest[3]} m at ({x}, {z})");
             }
         }
     }

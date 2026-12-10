@@ -103,7 +103,9 @@ See README.md for setup and docs/design.md for the design direction.
   frontage slots (30 to 38 m wide, laid out in `AddLots` on their own random stream). They
   are decks 3.2 m apart joined by switchback ramps (`GarageRamp`), with a 7 m turning bay at
   each end and the two ramp lanes a car's turning circle (6 m radius) apart, each deck holed
-  and railed over the ramp arriving from below; `ParkingTests` checks every garage can be climbed.
+  and railed over the ramp arriving from below, out to the edge: a ramp's outer wall is the
+  garage's edge where it runs (no deck strip beside it), and the deck parapets break for it;
+  `ParkingTests` checks every garage can be climbed.
   The ground deck is level with the sidewalk at the middle of the lot's front (the driveway), so
   the street may climb at most 5% along the front; behind it the lot is dug up to 8 m into the
   hill or raised up to 5 m on a foundation. The whole lot is cut out of the ground and walled.
@@ -125,8 +127,12 @@ See README.md for setup and docs/design.md for the design direction.
   flush with its neighbor.
 - Ground cover (`GroundCoverAt`, `GroundMesh.Covers`): concrete in Corp Core, grass worn to dirt
   in Residential, pavers and dirt in Market, gravel in Industrial, rubble and dirt in the Slag;
+  Industrial lots are big (30 to 56 m along the street, 22 to 26 deep, meeting back to back
+  across a block) for warehouse-sized sheds (9 to 15 m to the eaves);
   the renderer blends their colors between ground points.
-- Streets by district: Market streets are 6 m lanes paved for people (`Lane`); arterials and
+- Streets by district: Market streets are 6 m lanes paved for people (`Lane`, 1.5 cm under roads,
+  so a road junction covers a lane running into it instead of fighting it for the same plane:
+  two kinds never share a surface height); arterials and
   Corp Core streets get planted medians (`AddMedians`), broken around every junction, including
   streets ending on them in a T.
 - `Block.Style` picks a variant: a shade for buildings, a color for signs, awnings, shacks and

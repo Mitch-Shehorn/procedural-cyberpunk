@@ -44,7 +44,8 @@ public sealed partial class CityGenerator
                 : roll < 0.7f && frontage ? BuildingForm.GalleryBlock
                 : roll < 0.85f ? BuildingForm.SetbackTower : BuildingForm.Box,
             DistrictType.Market => roll < 0.85f ? BuildingForm.Shophouse : BuildingForm.Box,
-            DistrictType.Industrial => roll < 0.8f && depth >= 14f ? BuildingForm.Shed : BuildingForm.Box,
+            // A shed needs room: at least 14 m by 9 m after its side lanes and its yard.
+            DistrictType.Industrial => roll < 0.85f && width >= 16.8f && depth >= 14f ? BuildingForm.Shed : BuildingForm.Box,
             _ => roll < 0.35f && width >= 8f ? BuildingForm.Ruin : roll < 0.6f && width >= 7f && depth >= 7f ? BuildingForm.Shanty : BuildingForm.Box,
         };
 
@@ -58,7 +59,7 @@ public sealed partial class CityGenerator
         Obb2? solid = form switch
         {
             BuildingForm.SlabOnPilotis => PilotisCore(footprint),
-            BuildingForm.Shed => ShedBody(footprint, lot.Front, shape.Range(0.55f, 0.75f)),
+            BuildingForm.Shed => ShedBody(footprint, lot.Front, shape.Range(0.6f, 0.8f)),
             BuildingForm.Ruin => RuinBody(footprint, shape.Range(0.6f, 0.85f), shape.Chance(0.5f)),
             BuildingForm.Shanty => null,
             _ => footprint,
@@ -93,7 +94,8 @@ public sealed partial class CityGenerator
                 height = MathF.Min(height, Config.FloorHeight * 5f);
                 break;
             case BuildingForm.Shed:
-                height = MathF.Min(height, Snap(shape.Range(6f, 12f), 0.5f)) + SawtoothRise;
+                // Warehouse eaves: 9 to 15 m, whatever the district's height roll said.
+                height = MathF.Min(Snap(shape.Range(9f, 15f), 0.5f), headroom - SawtoothRise) + SawtoothRise;
                 solidHeight = height - SawtoothRise;
                 break;
             case BuildingForm.Ruin:

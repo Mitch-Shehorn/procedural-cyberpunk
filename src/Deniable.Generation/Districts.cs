@@ -71,8 +71,9 @@ public readonly record struct DistrictProfile
         DistrictType.Industrial => new()
         {
             MinHeight = 10f, MaxHeight = 26f, TowerChance = 0.05f, TowerMaxHeight = 40f,
-            StreetWidth = 13f, NodeJitter = 0.12f, EdgeDropChance = 0.15f, DiagonalChance = 0.04f, Curvature = 0.06f,
-            LotWidthMin = 18f, LotWidthMax = 30f, LotDepthMin = 18f, LotDepthMax = 28f,
+            // Warehouse country: big lots, deep enough to meet back to back across a block, and some superblocks.
+            StreetWidth = 13f, NodeJitter = 0.12f, EdgeDropChance = 0.2f, DiagonalChance = 0.04f, Curvature = 0.06f,
+            LotWidthMin = 30f, LotWidthMax = 56f, LotDepthMin = 22f, LotDepthMax = 26f,
             GarageChance = 0.15f, ParkingLotChance = 0.15f, GarageLevelsMin = 2, GarageLevelsMax = 3,
         },
         DistrictType.CorpCore => new()

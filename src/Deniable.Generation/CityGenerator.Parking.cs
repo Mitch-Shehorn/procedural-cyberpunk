@@ -169,40 +169,64 @@ public sealed partial class CityGenerator
         // Ground deck, flush with the ground around it.
         blocks.Add(Block.FromFootprint(f, MathF.Min(site.Foundation, site.Base - GarageDeckThickness), site.DeckTop(0), BlockKind.GarageDeck));
 
+        // Ramps run along the long sides, and where one does, its outer wall is the garage's edge:
+        // no strip of deck beside it, and the parapets of the decks it leaves and reaches stop for it.
         for (int k = 0; k < site.Levels; k++)
         {
             var (x0, x1, z0, z1, climbsPlusX) = RampSpan(k, L, W);
             float low = site.DeckTop(k), high = site.DeckTop(k + 1);
+            bool onPlusZ = z1 > 0f;
 
-            // The ramp from deck k to deck k + 1, with a low wall along each side.
+            // The ramp from deck k to deck k + 1: a low wall on its inner side, the full edge band as its outer wall.
             var climb = climbsPlusX ? RampRise.TowardPositiveX : RampRise.TowardNegativeX;
             blocks.Add(Block.FromFootprint(Local(f, x0, x1, z0, z1), low, high, BlockKind.GarageRamp) with { Rise = climb });
-            foreach (var (c, d) in new[] { (z0, z0 + RampWallThickness), (z1 - RampWallThickness, z1) })
+            var inner = onPlusZ ? (z0, z0 + RampWallThickness) : (z1 - RampWallThickness, z1);
+            var outer = onPlusZ ? (z1, W) : (-W, z0);
+            foreach (var (c, d) in new[] { inner, outer })
             {
                 AddSlab(blocks, f, x0, x1, c, d, low, low + ParapetHeight, BlockKind.StairWall);
                 blocks.Add(Block.FromFootprint(Local(f, x0, x1, c, d), low + ParapetHeight, high + ParapetHeight, BlockKind.StairWall) with { Rise = climb });
             }
 
-            // Deck k + 1, with a hole where this ramp arrives through it.
+            // Deck k + 1, open over this ramp out to the edge.
             float top = high, bottom = high - GarageDeckThickness;
             AddSlab(blocks, f, -L, x0, -W, W, bottom, top, BlockKind.GarageDeck);
             AddSlab(blocks, f, x1, L, -W, W, bottom, top, BlockKind.GarageDeck);
-            AddSlab(blocks, f, x0, x1, -W, z0, bottom, top, BlockKind.GarageDeck);
-            AddSlab(blocks, f, x0, x1, z1, W, bottom, top, BlockKind.GarageDeck);
+            if (onPlusZ) AddSlab(blocks, f, x0, x1, -W, z0, bottom, top, BlockKind.GarageDeck);
+            else AddSlab(blocks, f, x0, x1, z1, W, bottom, top, BlockKind.GarageDeck);
 
-            // Railings along the hole's inner side and across its low end (the top end is open: that is the way off the ramp).
+            // Railings along the hole's inner side and across its low end, out to the edge (the top end is open: that is the way off the ramp).
             float rail = top + ParapetHeight;
-            bool holeOnPlusZ = z1 > 0f;
-            if (holeOnPlusZ) AddSlab(blocks, f, x0, x1, z0 - RailingThickness, z0, top, rail, BlockKind.Railing);
+            if (onPlusZ) AddSlab(blocks, f, x0, x1, z0 - RailingThickness, z0, top, rail, BlockKind.Railing);
             else AddSlab(blocks, f, x0, x1, z1, z1 + RailingThickness, top, rail, BlockKind.Railing);
-            if (climbsPlusX) AddSlab(blocks, f, x0 - RailingThickness, x0, z0, z1, top, rail, BlockKind.Railing);
-            else AddSlab(blocks, f, x1, x1 + RailingThickness, z0, z1, top, rail, BlockKind.Railing);
+            float railFrom = onPlusZ ? z0 : -W + ParapetThickness, railTo = onPlusZ ? W - ParapetThickness : z1;
+            if (climbsPlusX) AddSlab(blocks, f, x0 - RailingThickness, x0, railFrom, railTo, top, rail, BlockKind.Railing);
+            else AddSlab(blocks, f, x1, x1 + RailingThickness, railFrom, railTo, top, rail, BlockKind.Railing);
 
-            // Parapet around the deck's edge.
-            AddSlab(blocks, f, -L, L, W - ParapetThickness, W, top, rail, BlockKind.GarageWall);
-            AddSlab(blocks, f, -L, L, -W, -W + ParapetThickness, top, rail, BlockKind.GarageWall);
+            // Parapet around the deck's edge, broken where the ramp arriving here (k) and the one leaving (k + 1) run along it.
+            var gaps = new List<(float From, float To, bool PlusZ)> { (x0, x1, onPlusZ) };
+            if (k + 1 < site.Levels)
+            {
+                var next = RampSpan(k + 1, L, W);
+                gaps.Add((next.X0, next.X1, next.Z1 > 0f));
+            }
+
+            AddLongParapet(W - ParapetThickness, W, plusZ: true);
+            AddLongParapet(-W, -W + ParapetThickness, plusZ: false);
             AddSlab(blocks, f, -L, -L + ParapetThickness, -W + ParapetThickness, W - ParapetThickness, top, rail, BlockKind.GarageWall);
             AddSlab(blocks, f, L - ParapetThickness, L, -W + ParapetThickness, W - ParapetThickness, top, rail, BlockKind.GarageWall);
+
+            void AddLongParapet(float c, float d, bool plusZ)
+            {
+                float from = -L;
+                foreach (var gap in gaps.Where(g => g.PlusZ == plusZ).OrderBy(g => g.From))
+                {
+                    AddSlab(blocks, f, from, gap.From, c, d, top, rail, BlockKind.GarageWall);
+                    from = gap.To;
+                }
+
+                AddSlab(blocks, f, from, L, c, d, top, rail, BlockKind.GarageWall);
+            }
         }
 
         // Bays on every deck, in the middle between the two ramp lanes.

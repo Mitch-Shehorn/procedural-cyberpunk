@@ -38,6 +38,17 @@ Akira, Ghost in the Shell, Shadowrun).
 **Cost:** about 9 to 11% more triangles per chunk (4508 and 4092 on seeds 1337 and 2026,
 against 4155 and 3682), the same time to build a new chunk on the worker threads.
 
+**After the first play test:**
+- Mitch saw flat patches with saw-tooth edges on market streets: the new lanes lay at exactly
+  the height of road junction pads, and two different colors on one plane flicker. Lanes now
+  lie 1.5 cm under roads, so a road junction simply covers a lane running into it.
+- In a garage, a sloped surface seemed to cut through a slab: beside each ramp a 0.6 m strip of
+  deck ran along the outside, so the climbing ramp wall and the flat strip crossed 40 cm apart.
+  Now a ramp's outer wall is the garage's outer wall where it runs, like a real garage, and the
+  deck edges stop for it.
+- Warehouses were too small: industrial lots are now 30 to 56 m along the street and sheds 9
+  to 15 m to the eaves (a median shed is about 30 by 15 m, up to 50 m long).
+
 **Lesson:** tests that look for whole classes of problems (anything on a road, anything too
 low over a sidewalk) find old bugs as well as new ones.
 

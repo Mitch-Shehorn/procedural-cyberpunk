@@ -91,7 +91,7 @@ public sealed partial class CityGenerator
                 {
                     owned.Add(segment);
                     AddDraped(blocks, Obb2.AlongSegment(segment.A, segment.B, half + setback, 0f), ground, -SidewalkDrop, BlockKind.Sidewalk);
-                    AddDraped(blocks, Obb2.AlongSegment(segment.A, segment.B, half, 0f), ground, RoadSurfaceTop, surface);
+                    AddDraped(blocks, Obb2.AlongSegment(segment.A, segment.B, half, 0f), ground, SurfaceTop(surface), surface);
                 }
 
                 if (segment.Index > 0 && chunk.Contains(segment.A))
@@ -104,7 +104,7 @@ public sealed partial class CityGenerator
 
                     if (Obb2.Joint(before, segment.A, segment.B, half) is { } roadJoint)
                     {
-                        AddDraped(blocks, roadJoint, ground, RoadSurfaceTop, surface);
+                        AddDraped(blocks, roadJoint, ground, SurfaceTop(surface), surface);
                     }
                 }
             }
@@ -117,11 +117,19 @@ public sealed partial class CityGenerator
         foreach (var (point, width, kind) in junctions)
         {
             AddRoundPad(blocks, point, ground, -SidewalkDrop, width * 0.5f + setback, BlockKind.Sidewalk);
-            AddRoundPad(blocks, point, ground, RoadSurfaceTop, width * 0.5f, kind);
+            AddRoundPad(blocks, point, ground, SurfaceTop(kind), width * 0.5f, kind);
         }
 
         AddMedians(blocks, chunk, streets);
     }
+
+    /// <summary>
+    /// Market lanes lie 1.5 cm under roads (and well over sidewalks): where a lane runs into a road
+    /// junction, the road covers it instead of fighting it for the same plane.
+    /// </summary>
+    private const float LaneSurfaceTop = 0.005f;
+
+    private static float SurfaceTop(BlockKind carriageway) => carriageway == BlockKind.Lane ? LaneSurfaceTop : RoadSurfaceTop;
 
     /// <summary>Market streets are lanes paved for people; every other street is a road.</summary>
     private static BlockKind CarriagewayKind(RoadEdge edge) =>
