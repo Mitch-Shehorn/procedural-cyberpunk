@@ -15,7 +15,10 @@ means you can walk from a tunnel to a rooftop by more than one route.
 ## Touchstones
 
 Syndicate Wars, Shadowrun (Genesis), Deus Ex, Daggerfall, Omikron: The Nomad Soul,
-Blade Runner, Akira, Ghost in the Shell. Retro look: Doom / Duke Nukem era, with more detail.
+Blade Runner, Akira, Ghost in the Shell, Judge Dredd (1995) and Dredd (2012): Mega-City One's
+mega-blocks, whole neighborhoods stacked inside one building. Retro look: Doom / Duke Nukem era,
+with more detail. Architecture: retro-futuristic brutalism, hard concrete edges, retaining walls
+and terraces for vertical interest.
 
 ## Development log
 
