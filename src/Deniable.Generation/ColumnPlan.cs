@@ -35,8 +35,11 @@ public enum BuildingForm
 /// street; <see cref="Frontage"/> says whether it faces it directly (awnings and signs hang
 /// only there).
 /// </summary>
+/// <remarks><see cref="Passage"/>: a passage runs through the middle of its ground floor, from the street to a courtyard behind it
+/// (see <see cref="CityGenerator.PassageThrough"/>).</remarks>
 public readonly record struct BuildingMass(Obb2 Footprint, float Height, ulong Id, float BaseLow = 0f, float BaseHigh = 0f,
-    BuildingForm Form = BuildingForm.Box, Obb2? Base = null, float SolidHeight = -1f, Vector2 Front = default, bool Frontage = false)
+    BuildingForm Form = BuildingForm.Box, Obb2? Base = null, float SolidHeight = -1f, Vector2 Front = default, bool Frontage = false,
+    bool Passage = false)
 {
     public float Roof => BaseHigh + Height;
 
@@ -73,6 +76,41 @@ public readonly record struct ParkingSite(Obb2 Footprint, ulong Id, ParkingKind 
     public float Top => DeckTop(Levels);
 }
 
+/// <summary>Places to find instead of a building (see CityGenerator.Places.cs).</summary>
+public enum PlaceKind
+{
+    /// <summary>A paved square with a monument, benches, planted trees and lamps.</summary>
+    Plaza,
+    /// <summary>An open-sided roof on columns over rows of stalls.</summary>
+    MarketHall,
+    /// <summary>A fenced scrapyard: stacks of crushed cars, wrecks, heaps, a crane.</summary>
+    Junkyard,
+    /// <summary>A fenced yard of container stacks in rows, straddled by a gantry crane.</summary>
+    ContainerYard,
+    /// <summary>A concrete frame going up behind hoardings, climbable by its stairs, with a tower crane.</summary>
+    ConstructionSite,
+    /// <summary>A small shrine behind a gate, with lanterns and trees.</summary>
+    Shrine,
+    /// <summary>An open yard behind the street, reached through a passage under the building in front.</summary>
+    Courtyard,
+}
+
+/// <summary>
+/// A place on one lot (<see cref="Lot"/>, facing its street along <see cref="Front"/>). The ground under it
+/// spans <see cref="Low"/> to <see cref="High"/>. <see cref="Base"/>, if any, is solid at ground level (the
+/// ground is left out under it); <see cref="Floor"/> and <see cref="Levels"/> describe a construction
+/// site's frame: floor k's top is <see cref="FloorTop"/>(k).
+/// </summary>
+/// <remarks><see cref="Entry"/>: for a courtyard, where the passage from the street comes in.</remarks>
+public readonly record struct PlaceSite(Obb2 Lot, ulong Id, PlaceKind Kind, Vector2 Front, bool Frontage, float Low, float High,
+    Obb2? Base = null, float Floor = 0f, int Levels = 0, Vector2 Entry = default)
+{
+    /// <summary>Height from one floor of a construction site's frame to the next.</summary>
+    public const float LevelHeight = 4f;
+
+    public float FloorTop(int level) => Floor + level * LevelHeight;
+}
+
 /// <summary>
 /// Everything generated for one chunk column (all bands at one X, Z), in world space.
 /// Bands are cut from this plan, so a building that spans bands stays one building.
@@ -87,6 +125,7 @@ public sealed class ColumnPlan
     public required IReadOnlyList<RoadSegment> Roads { get; init; }
     public required IReadOnlyList<BuildingMass> Buildings { get; init; }
     public required IReadOnlyList<ParkingSite> Parking { get; init; }
+    public required IReadOnlyList<PlaceSite> Places { get; init; }
     public required IReadOnlyList<Entrance> Entrances { get; init; }
     public required IReadOnlyList<Block> Blocks { get; init; }
 

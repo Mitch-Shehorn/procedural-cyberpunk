@@ -6,7 +6,8 @@ namespace Deniable.Generation;
 /// Builds the city one chunk column at a time, connections first:
 ///   1. Infrastructure: the ground, streets and highways (CityGenerator.Infrastructure.cs, Ground.cs)
 ///   2. Massing: lots along every street frontage, one building per surviving lot (CityGenerator.Lots.cs),
-///      or parking: surface lots and walkable garages (CityGenerator.Parking.cs)
+///      or parking: surface lots and walkable garages (CityGenerator.Parking.cs),
+///      or a place to find: plazas, market halls, yards, construction sites, shrines, courtyards (CityGenerator.Places.cs)
 ///   3. Connectors: catwalks (CityGenerator.Connectors.cs) and undercity entrances (Entrances.cs)
 ///   4. Module fill (not yet): swap boxes for modular-kit pieces
 ///   5. Dressing (not yet): props, signs, lights
@@ -184,13 +185,15 @@ public sealed partial class CityGenerator
 
         // 2. Massing
         var parking = new List<ParkingSite>();
-        var buildings = PlaceBuildings(cx, cz, parking);
+        var places = new List<PlaceSite>();
+        var buildings = PlaceBuildings(cx, cz, parking, places);
         foreach (var building in buildings) AddBuilding(blocks, building);
 
         AddParking(blocks, parking);
+        foreach (var place in places) AddPlace(blocks, place);
 
-        // 3. Connectors: catwalks between buildings (never through a garage), undercity entrances
-        AddCatwalks(blocks, buildings, parking);
+        // 3. Connectors: catwalks between buildings (never through a garage or over a place), undercity entrances
+        AddCatwalks(blocks, buildings, parking, places);
         AddEntrances(blocks, chunk, entrances);
 
         var center = chunk.Center;
@@ -202,6 +205,7 @@ public sealed partial class CityGenerator
             Roads = ownedRoads,
             Buildings = buildings,
             Parking = parking,
+            Places = places,
             Entrances = entrances.Where(e => chunk.Contains(Terrain.CellRect(e.Cell.I, e.Cell.J).Center)).ToList(),
             Blocks = blocks,
             Ground = ground,

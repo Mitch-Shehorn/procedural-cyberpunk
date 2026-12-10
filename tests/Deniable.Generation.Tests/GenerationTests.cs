@@ -1252,6 +1252,8 @@ public static class DistrictTests
     {
         BlockKind.Column, BlockKind.Ledge, BlockKind.Awning, BlockKind.Sign, BlockKind.Shack, BlockKind.Shed,
         BlockKind.Stack, BlockKind.Tank, BlockKind.Container, BlockKind.Fence, BlockKind.Rubble,
+        // and what places add
+        BlockKind.Paving, BlockKind.Monument, BlockKind.Crane, BlockKind.Wreck, BlockKind.Stall, BlockKind.Tree, BlockKind.Skeleton,
     };
 
     [Test]
@@ -1445,7 +1447,7 @@ public static class SurfaceTests
                     var a = blocks[i];
                     var b = blocks[j];
                     if (a.Kind == b.Kind && a.Style == b.Style) continue; // one material: nothing to see
-                    if (!Near(a.Bounds, b.Bounds)) continue;
+                    if (!Near(a, b)) continue;
                     if (SharedFace(a, b) is { } where && problems.Count < 10) problems.Add($"seed {seed}: {a.Kind} / {b.Kind} {where}");
                 }
             }
@@ -1453,10 +1455,10 @@ public static class SurfaceTests
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 
-    private static bool Near(Aabb a, Aabb b) =>
-        a.Min.X <= b.Max.X + 0.01f && b.Min.X <= a.Max.X + 0.01f &&
-        a.Min.Y <= b.Max.Y + 0.01f && b.Min.Y <= a.Max.Y + 0.01f &&
-        a.Min.Z <= b.Max.Z + 0.01f && b.Min.Z <= a.Max.Z + 0.01f;
+    /// <summary>Whether two blocks' world bounds touch (a block's <see cref="Block.Bounds"/> is unturned: its footprint's are not).</summary>
+    private static bool Near(Block a, Block b) =>
+        a.Bounds.Min.Y <= b.Bounds.Max.Y + 0.01f && b.Bounds.Min.Y <= a.Bounds.Max.Y + 0.01f &&
+        a.Footprint.Bounds().Expand(0.01f).Overlaps(b.Footprint.Bounds());
 
     /// <summary>Where a and b share a face, or null. Distances are measured between the faces, not from the
     /// world origin, so float error far from it cannot hide or invent a pair.</summary>
@@ -1498,4 +1500,158 @@ public static class SurfaceTests
     }
 
     private static bool FlatTop(Block b) => b.TopAt(0) == b.TopAt(1) && b.TopAt(1) == b.TopAt(2) && b.TopAt(2) == b.TopAt(3);
+}
+
+public static class PlaceTests
+{
+    private static readonly WorldConfig Config = WorldConfig.Default;
+
+    private static IEnumerable<(ColumnPlan Plan, PlaceSite Place)> Places(CityGenerator gen, int radius)
+    {
+        for (int cz = -radius; cz < radius; cz++)
+        for (int cx = -radius; cx < radius; cx++)
+        {
+            var plan = gen.PlanColumn(cx, cz);
+            foreach (var p in plan.Places) yield return (plan, p);
+        }
+    }
+
+    [Test]
+    public static void EveryDistrictHasItsPlaces()
+    {
+        var seen = new HashSet<(DistrictType, PlaceKind)>();
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(Config, seed);
+            foreach (var (_, p) in Places(gen, 16)) seen.Add((gen.Districts.GetDistrict(p.Lot.Center.X, p.Lot.Center.Y), p.Kind));
+        }
+
+        void Expect(DistrictType district, params PlaceKind[] kinds)
+        {
+            foreach (var kind in kinds) Assert.True(seen.Contains((district, kind)), $"no {kind} in {district}");
+        }
+
+        Expect(DistrictType.CorpCore, PlaceKind.Plaza, PlaceKind.ConstructionSite);
+        Expect(DistrictType.Residential, PlaceKind.Plaza, PlaceKind.ConstructionSite, PlaceKind.Shrine, PlaceKind.Courtyard);
+        Expect(DistrictType.Market, PlaceKind.MarketHall, PlaceKind.Shrine, PlaceKind.Courtyard);
+        Expect(DistrictType.Industrial, PlaceKind.ContainerYard, PlaceKind.Junkyard);
+        Expect(DistrictType.Slag, PlaceKind.Junkyard, PlaceKind.Shrine, PlaceKind.Courtyard, PlaceKind.MarketHall);
+    }
+
+    [Test]
+    public static void PlacesStayOnTheirLots()
+    {
+        // Everything a place adds stands inside its lot (cranes and monuments included), so it never
+        // reaches into a neighbor's building or over a street.
+        var gen = new CityGenerator(Config, 2026);
+        int checkedPlaces = 0;
+        foreach (var (plan, p) in Places(gen, 10))
+        {
+            checkedPlaces++;
+            var lot = p.Lot.Shrink(-0.01f);
+            foreach (var b in plan.Blocks.Where(b => p.Lot.Shrink(0.3f).Contains(b.Footprint.Center) && b.Kind is BlockKind.Monument or BlockKind.Crane
+                         or BlockKind.Wreck or BlockKind.Stall or BlockKind.Skeleton or BlockKind.Paving))
+            {
+                foreach (var corner in b.Footprint.Corners())
+                {
+                    Assert.True(lot.Contains(corner), $"a {b.Kind} of the {p.Kind} at {p.Lot.Center} reaches out of its lot to {corner}");
+                }
+            }
+        }
+
+        Assert.True(checkedPlaces > 100, $"only {checkedPlaces} places");
+    }
+
+    [Test]
+    public static void CourtyardsAreReachedThroughAPassage()
+    {
+        // Every courtyard's way in: a passage through the building in front of it (unless that building
+        // stands on pilotis, open underneath), with nothing solid in it below its ceiling, and nothing
+        // solid between the passage and the courtyard.
+        var gen = new CityGenerator(Config, 1337);
+        int courtyards = 0, passages = 0;
+        foreach (var (plan, p) in Places(gen, 12).Where(x => x.Place.Kind == PlaceKind.Courtyard))
+        {
+            courtyards++;
+            var around = new List<ColumnPlan>();
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++) around.Add(gen.PlanColumn(plan.ChunkX + dx, plan.ChunkZ + dz));
+
+            var front = around.SelectMany(c => c.Buildings)
+                .Where(b => b.Frontage && Vector2.Dot(b.Front, p.Front) > 0.9f && CityGenerator.PassageThrough(b).IntersectsSegment(p.Entry, p.Entry + p.Front * 6f, 0.5f))
+                .ToList();
+            Assert.True(front.Count == 1, $"courtyard at {p.Lot.Center}: {front.Count} buildings in front of it");
+            var b = front[0];
+            if (b.Form == BuildingForm.SlabOnPilotis) continue;
+
+            Assert.True(b.Passage, $"courtyard at {p.Lot.Center}: the {b.Form} in front has no passage");
+            passages++;
+            var corridor = CityGenerator.PassageThrough(b).Shrink(0.05f);
+            var back = b.Footprint.ToWorld(new Vector2(0f, Vector2.Dot(b.Footprint.AxisZ, -b.Front) > 0f ? b.Footprint.HalfExtents.Y : -b.Footprint.HalfExtents.Y));
+            var link = Obb2.AlongSegment(back, p.Entry, CityGenerator.PassageHalfWidth - 0.3f, 0f);
+            float ceiling = b.BaseHigh + CityGenerator.PassageHeight;
+            foreach (var block in around.SelectMany(c => c.Blocks))
+            {
+                if (block.Kind is BlockKind.Paving or BlockKind.Ground or BlockKind.Sign or BlockKind.Awning or BlockKind.Ledge or BlockKind.Stairs) continue;
+                if (block.Bounds.Min.Y >= ceiling - 0.05f) continue;
+                Assert.True(!block.Footprint.Overlaps(corridor, 0.02f), $"a {block.Kind} stands in the passage at {b.Footprint.Center}");
+                Assert.True(block.Bounds.Max.Y < gen.Terrain.SurfaceAt(block.Footprint.Center) + 0.5f || !block.Footprint.Overlaps(link, 0.02f),
+                    $"a {block.Kind} stands between the passage at {b.Footprint.Center} and its courtyard");
+            }
+        }
+
+        Assert.True(courtyards >= 10 && passages >= 5, $"only {courtyards} courtyards, {passages} passages");
+    }
+
+    [Test]
+    public static void ConstructionSitesCanBeClimbed()
+    {
+        // From the gate up the steps to the ground floor, then for every floor: a flight to the next,
+        // nothing in the way above it (2 m of headroom), and slab to step onto at both of its ends.
+        int sites = 0;
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(Config, seed);
+            foreach (var (plan, p) in Places(gen, 16).Where(x => x.Place.Kind == PlaceKind.ConstructionSite))
+            {
+                sites++;
+                var inside = plan.Blocks.Where(b => p.Lot.Contains(b.Footprint.Center)).ToList();
+                for (int k = 0; k < p.Levels; k++)
+                {
+                    float low = p.FloorTop(k), high = p.FloorTop(k + 1);
+                    var flight = inside.SingleOrDefault(b => b.Kind == BlockKind.EntranceStairs && MathF.Abs(b.Bounds.Min.Y - low) < 1e-3f);
+                    Assert.True(flight.Kind == BlockKind.EntranceStairs && MathF.Abs(flight.Bounds.Max.Y - high) < 1e-3f,
+                        $"site at {p.Lot.Center}: no flight from floor {k} to {k + 1}");
+
+                    var f = flight.Footprint;
+                    float sign = flight.Rise == RampRise.TowardPositiveZ ? 1f : -1f;
+                    for (float t = 0.05f; t <= 0.95f; t += 0.1f)
+                    {
+                        var at = f.ToWorld(new Vector2(0f, sign * f.HalfExtents.Y * (2f * t - 1f)));
+                        float surface = low + (high - low) * t;
+                        foreach (var b in inside)
+                        {
+                            if (b.Equals(flight) || b.Kind == BlockKind.Stairs || !b.Footprint.Contains(at)) continue;
+                            bool inTheWay = b.Bounds.Min.Y < surface + 2f && b.Bounds.Max.Y > surface + 0.25f;
+                            Assert.True(!inTheWay, $"site at {p.Lot.Center}: a {b.Kind} blocks the flight from floor {k} at {at}");
+                        }
+                    }
+
+                    bool SlabAt(Vector2 q, float top) => inside.Any(b => b.Kind == BlockKind.Skeleton && b.Footprint.Contains(q) && MathF.Abs(b.Bounds.Max.Y - top) < 1e-3f);
+                    var foot = f.ToWorld(new Vector2(0f, -sign * (f.HalfExtents.Y + 0.3f)));
+                    var head = f.ToWorld(new Vector2(0f, sign * (f.HalfExtents.Y + 0.5f)));
+                    Assert.True(SlabAt(foot, low), $"site at {p.Lot.Center}: no floor at the foot of the flight from floor {k}");
+                    Assert.True(SlabAt(head, high), $"site at {p.Lot.Center}: no floor at the head of the flight from floor {k}");
+                }
+
+                // Steps from the gate, unless the ground floor is level with the ground there.
+                var b0 = p.Base!.Value;
+                var gate = b0.ToWorld(new Vector2(0f, Vector2.Dot(b0.AxisZ, p.Front) > 0f ? b0.HalfExtents.Y + 0.4f : -b0.HalfExtents.Y - 0.4f));
+                bool steps = inside.Any(b => b.Kind == BlockKind.EntranceStairs && b.Footprint.Contains(gate) && MathF.Abs(b.Bounds.Max.Y - p.Floor) < 1e-3f);
+                Assert.True(steps || p.Floor - gen.Terrain.SurfaceAt(gate) < 0.35f, $"site at {p.Lot.Center}: no steps up to the ground floor");
+            }
+        }
+
+        Assert.True(sites >= 4, $"only {sites} construction sites to check");
+    }
 }

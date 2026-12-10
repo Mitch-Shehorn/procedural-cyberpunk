@@ -54,5 +54,6 @@ public static class DeterministicHash
         public const long Parking = 17;
         public const long BuildingForm = 18;
         public const long GroundCover = 19;
+        public const long Places = 20;
     }
 }

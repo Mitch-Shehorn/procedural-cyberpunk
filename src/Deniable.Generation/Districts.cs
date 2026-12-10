@@ -45,6 +45,14 @@ public readonly record struct DistrictProfile
     public required int GarageLevelsMin { get; init; }
     public required int GarageLevelsMax { get; init; }
 
+    // Places to find (see CityGenerator.Places.cs)
+    /// <summary>Chance an arterial-frontage slot is laid out big, for a place (two thirds of that on side streets, none behind).</summary>
+    public required float PlaceChance { get; init; }
+    public required float PlaceWidthMin { get; init; }
+    public required float PlaceWidthMax { get; init; }
+    public required float PlaceDepthMin { get; init; }
+    public required float PlaceDepthMax { get; init; }
+
     public static DistrictProfile For(DistrictType type) => type switch
     {
         DistrictType.Slag => new()
@@ -53,6 +61,7 @@ public readonly record struct DistrictProfile
             StreetWidth = 7f, NodeJitter = 0.32f, EdgeDropChance = 0.22f, DiagonalChance = 0.2f, Curvature = 0.3f,
             LotWidthMin = 8f, LotWidthMax = 14f, LotDepthMin = 10f, LotDepthMax = 18f,
             GarageChance = 0.02f, ParkingLotChance = 0.015f, GarageLevelsMin = 2, GarageLevelsMax = 3,
+            PlaceChance = 0.05f, PlaceWidthMin = 24f, PlaceWidthMax = 32f, PlaceDepthMin = 20f, PlaceDepthMax = 26f,
         },
         DistrictType.Residential => new()
         {
@@ -60,6 +69,7 @@ public readonly record struct DistrictProfile
             StreetWidth = 11f, NodeJitter = 0.18f, EdgeDropChance = 0.1f, DiagonalChance = 0.08f, Curvature = 0.12f,
             LotWidthMin = 12f, LotWidthMax = 20f, LotDepthMin = 14f, LotDepthMax = 22f,
             GarageChance = 0.2f, ParkingLotChance = 0.02f, GarageLevelsMin = 3, GarageLevelsMax = 4,
+            PlaceChance = 0.07f, PlaceWidthMin = 26f, PlaceWidthMax = 34f, PlaceDepthMin = 22f, PlaceDepthMax = 28f,
         },
         DistrictType.Market => new()
         {
@@ -67,6 +77,7 @@ public readonly record struct DistrictProfile
             StreetWidth = 6f, NodeJitter = 0.24f, EdgeDropChance = 0.15f, DiagonalChance = 0.12f, Curvature = 0.18f,
             LotWidthMin = 8f, LotWidthMax = 14f, LotDepthMin = 10f, LotDepthMax = 16f,
             GarageChance = 0.04f, ParkingLotChance = 0.03f, GarageLevelsMin = 2, GarageLevelsMax = 3,
+            PlaceChance = 0.08f, PlaceWidthMin = 24f, PlaceWidthMax = 32f, PlaceDepthMin = 18f, PlaceDepthMax = 24f,
         },
         DistrictType.Industrial => new()
         {
@@ -75,6 +86,7 @@ public readonly record struct DistrictProfile
             StreetWidth = 13f, NodeJitter = 0.12f, EdgeDropChance = 0.2f, DiagonalChance = 0.04f, Curvature = 0.06f,
             LotWidthMin = 30f, LotWidthMax = 56f, LotDepthMin = 22f, LotDepthMax = 26f,
             GarageChance = 0.15f, ParkingLotChance = 0.15f, GarageLevelsMin = 2, GarageLevelsMax = 3,
+            PlaceChance = 0.15f, PlaceWidthMin = 40f, PlaceWidthMax = 56f, PlaceDepthMin = 30f, PlaceDepthMax = 38f,
         },
         DistrictType.CorpCore => new()
         {
@@ -82,6 +94,7 @@ public readonly record struct DistrictProfile
             StreetWidth = 14f, NodeJitter = 0.06f, EdgeDropChance = 0.05f, DiagonalChance = 0.02f, Curvature = 0.02f,
             LotWidthMin = 18f, LotWidthMax = 28f, LotDepthMin = 18f, LotDepthMax = 26f,
             GarageChance = 0.45f, ParkingLotChance = 0.02f, GarageLevelsMin = 4, GarageLevelsMax = 6,
+            PlaceChance = 0.08f, PlaceWidthMin = 30f, PlaceWidthMax = 40f, PlaceDepthMin = 26f, PlaceDepthMax = 34f,
         },
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
