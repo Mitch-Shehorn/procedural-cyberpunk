@@ -105,7 +105,8 @@ See README.md for setup and docs/design.md for the design direction.
   each end and the two ramp lanes a car's turning circle (6 m radius) apart, each deck holed
   and railed over the ramp arriving from below, out to the edge: a ramp's outer wall is the
   garage's edge where it runs (no deck strip beside it), and the deck parapets break for it;
-  `ParkingTests` checks every garage can be climbed.
+  the ramp stops at its walls' inner faces, and pillars (0.5 m) stand 5 cm in from every outer
+  face and off the parapet breaks; `ParkingTests` checks every garage can be climbed.
   The ground deck is level with the sidewalk at the middle of the lot's front (the driveway), so
   the street may climb at most 5% along the front; behind it the lot is dug up to 8 m into the
   hill or raised up to 5 m on a foundation. The whole lot is cut out of the ground and walled.
@@ -150,6 +151,11 @@ See README.md for setup and docs/design.md for the design direction.
   `ChunkMeshBuilder.ColorFor` (unknown kinds render magenta). Kinds that always rest on the ground or on
   paving (`ChunkMeshBuilder.RestsOnGround`) get no underside, drawn or solid; a new kind that
   can be seen from below must stay out of that list.
+- No two materials share a face: faces of different kinds or styles that face the same way
+  never lie in one plane where they overlap, or they flicker (z-fighting). Set a detail a few
+  centimeters in or out instead of flush. `SurfaceTests` checks this (paving is layered on
+  purpose and checked by `PavingTests`); measure such distances between the faces, not from
+  the world origin, where float error is centimeters.
 - Enum values in `BlockKind` and salts in `DeterministicHash.Salt` are append-only.
 
 ## Game shell

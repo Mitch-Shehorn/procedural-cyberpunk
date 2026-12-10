@@ -31,7 +31,12 @@ public sealed partial class CityGenerator
     private const float GarageLotWidthMin = 30f, GarageLotWidthMax = 38f;
     private const float GarageLotDepthMin = 26f, GarageLotDepthMax = 32f;
     private const float GarageDeckThickness = 0.3f;
-    private const float GaragePillarSize = 0.6f;
+    /// <summary>
+    /// Pillars are a little narrower than the edge band they stand in and set 5 cm in from every
+    /// outer face, so no face of a pillar ever lies in the plane of a deck edge, a parapet or a
+    /// ramp wall (two surfaces in one plane flicker: z-fighting).
+    /// </summary>
+    private const float GaragePillarSize = 0.5f, GaragePillarInset = 0.05f;
     private const float GaragePillarSpacing = 8f;
     private const float ParapetHeight = 1.05f;
     private const float ParapetThickness = 0.25f;
@@ -179,8 +184,10 @@ public sealed partial class CityGenerator
 
             // The ramp from deck k to deck k + 1: a low wall on its inner side, the full edge band as its outer wall.
             var climb = climbsPlusX ? RampRise.TowardPositiveX : RampRise.TowardNegativeX;
-            blocks.Add(Block.FromFootprint(Local(f, x0, x1, z0, z1), low, high, BlockKind.GarageRamp) with { Rise = climb });
+            // The inner wall stands beside the ramp, not on its edge (their faces would share a plane).
             var inner = onPlusZ ? (z0, z0 + RampWallThickness) : (z1 - RampWallThickness, z1);
+            float rampFrom = onPlusZ ? z0 + RampWallThickness : z0, rampTo = onPlusZ ? z1 : z1 - RampWallThickness;
+            blocks.Add(Block.FromFootprint(Local(f, x0, x1, rampFrom, rampTo), low, high, BlockKind.GarageRamp) with { Rise = climb });
             var outer = onPlusZ ? (z1, W) : (-W, z0);
             foreach (var (c, d) in new[] { inner, outer })
             {
@@ -238,21 +245,36 @@ public sealed partial class CityGenerator
 
         // Pillars along the long sides and across the ends, holding up every deck to the roof.
         float pillarTop = site.DeckTop(site.Levels) - GarageDeckThickness;
-        float p = GaragePillarSize * 0.5f;
-        int alongX = Math.Max(1, (int)MathF.Ceiling((2f * L - GaragePillarSize) / GaragePillarSpacing));
-        for (int i = 0; i <= alongX; i++)
+        float p = GaragePillarSize * 0.5f, edge = GaragePillarInset + p; // pillar centers sit this far in from an outer face
+        // Where the parapets and deck edges break for the ramps: a pillar face must not land there.
+        var breaks = new List<float>();
+        for (int k = 0; k < site.Levels; k++)
         {
-            float x = -L + p + i * (2f * L - GaragePillarSize) / alongX;
-            AddSlab(blocks, f, x - p, x + p, W - GaragePillarSize, W, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
-            AddSlab(blocks, f, x - p, x + p, -W, -W + GaragePillarSize, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
+            var span = RampSpan(k, L, W);
+            breaks.Add(span.X0);
+            breaks.Add(span.X1);
         }
 
-        int alongZ = Math.Max(1, (int)MathF.Ceiling((2f * W - GaragePillarSize) / GaragePillarSpacing));
+        int alongX = Math.Max(1, (int)MathF.Ceiling((2f * (L - edge)) / GaragePillarSpacing));
+        for (int i = 0; i <= alongX; i++)
+        {
+            float x = -L + edge + i * 2f * (L - edge) / alongX;
+            foreach (float b in breaks)
+            {
+                if (MathF.Abs(x + p - b) < 0.02f) x -= 0.05f;
+                else if (MathF.Abs(x - p - b) < 0.02f) x += 0.05f;
+            }
+
+            AddSlab(blocks, f, x - p, x + p, W - edge - p, W - edge + p, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
+            AddSlab(blocks, f, x - p, x + p, -W + edge - p, -W + edge + p, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
+        }
+
+        int alongZ = Math.Max(1, (int)MathF.Ceiling((2f * (W - edge)) / GaragePillarSpacing));
         for (int i = 1; i < alongZ; i++)
         {
-            float z = -W + p + i * (2f * W - GaragePillarSize) / alongZ;
-            AddSlab(blocks, f, L - GaragePillarSize, L, z - p, z + p, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
-            AddSlab(blocks, f, -L, -L + GaragePillarSize, z - p, z + p, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
+            float z = -W + edge + i * 2f * (W - edge) / alongZ;
+            AddSlab(blocks, f, L - edge - p, L - edge + p, z - p, z + p, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
+            AddSlab(blocks, f, -L + edge - p, -L + edge + p, z - p, z + p, site.DeckTop(0), pillarTop, BlockKind.GaragePillar);
         }
     }
 

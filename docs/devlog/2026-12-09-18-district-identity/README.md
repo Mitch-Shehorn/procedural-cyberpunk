@@ -46,11 +46,18 @@ against 4155 and 3682), the same time to build a new chunk on the worker threads
   deck ran along the outside, so the climbing ramp wall and the flat strip crossed 40 cm apart.
   Now a ramp's outer wall is the garage's outer wall where it runs, like a real garage, and the
   deck edges stop for it.
+- A garage pillar flickered from every angle: it stood flush with the parapet, the deck edge and
+  the ramp wall beside it, so each pair drew in one plane and the winner changed with the view.
+  Ramps also ran flush with their own walls. Pillars now stand 5 cm in and ramps stop at their
+  walls; sheds stand 0.3 m off the back fence. A new test looks for any two materials sharing a
+  face anywhere in the city: it found over 700 such pairs on the old code and finds none now.
 - Warehouses were too small: industrial lots are now 30 to 56 m along the street and sheds 9
   to 15 m to the eaves (a median shed is about 30 by 15 m, up to 50 m long).
 
 **Lesson:** tests that look for whole classes of problems (anything on a road, anything too
-low over a sidewalk) find old bugs as well as new ones.
+low over a sidewalk, two materials in one plane) find old bugs as well as new ones. And
+measure geometry where it is: 400 m from the origin, float rounding of a few hundred-
+thousandths of a radian moved faces by centimeters, which first hid most of the garage pairs.
 
 **Next:** phase 2, things to find: plazas and monuments, market halls, junkyards, construction
 sites, container yards, shrines, hidden courtyards.

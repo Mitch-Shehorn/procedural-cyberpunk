@@ -137,7 +137,8 @@ public sealed partial class CityGenerator
         float f = FrontSign(footprint, front);
         var h = footprint.HalfExtents;
         float d = h.Y * 2f * share;
-        return f > 0f ? Local(footprint, -h.X + 1.4f, h.X - 1.4f, -h.Y, -h.Y + d) : Local(footprint, -h.X + 1.4f, h.X - 1.4f, h.Y - d, h.Y);
+        // 0.3 m in from the back edge too, so its back wall never shares a plane with the fence's ends.
+        return f > 0f ? Local(footprint, -h.X + 1.4f, h.X - 1.4f, -h.Y + 0.3f, -h.Y + d) : Local(footprint, -h.X + 1.4f, h.X - 1.4f, h.Y - d, h.Y - 0.3f);
     }
 
     /// <summary>The standing part of a ruin: a share of the width at one end.</summary>
