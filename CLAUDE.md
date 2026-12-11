@@ -11,7 +11,7 @@ See README.md for setup and docs/design.md for the design direction.
   `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
   `.Infrastructure.cs` (terrain, streets, highways), `.Lots.cs` (lot field, conflict rule,
   buildings), `.Buildings.cs` (building forms), `.Parking.cs` (surface lots, garages), `.Places.cs` and `.PlaceKinds.cs` (places to find), `.Walls.cs` (retaining walls),
-  `.Connectors.cs` (catwalks, stairs), `Entrances.cs` and `Megastructures.cs`; the ground mesh is `Ground.cs`.
+  `.Connectors.cs` (catwalks, stairs), `Entrances.cs` and `Megastructures.cs` (with `.Corp.cs` and `.Ruins.cs`); the ground mesh is `Ground.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
   collision; they hold no generation rules.
 - `tests/Deniable.Generation.Tests/`: a dependency-free test runner. Add a public
@@ -162,8 +162,9 @@ See README.md for setup and docs/design.md for the design direction.
   (`MegaRegionSize`) from the region alone on `Salt.Megastructures`, so every column asking gets the
   same plan (`MegastructuresNear`, cached by region; their blocks cached by id). A column adds the
   blocks centered in it (`AddMegastructures`); long blocks are built in pieces of at most 24 m so
-  each column owns the part over it. The first kind is the **hive block** (Residential, chance 0.6
-  per region whose middle is Residential): a slab 14 to 18 m deep and 110 to 180 m long, straight,
+  each column owns the part over it. A region holds several, planned in turn, each clear of the zones of
+  those before it (`MegastructuresIn`: a hive, then corporate ones, then ruins). The first kind is the
+  **hive block** (Residential, chance 0.8 per region whose middle is Residential): a slab 14 to 18 m deep and 110 to 180 m long, straight,
   curved or bent, 12 to 22 floors of 4 m, floors stepping with the ground per segment, laid along the
   nearest local street or square to it (`StreetHeadingNear`). It stands on two rows of blade piers
   (`LayHiveLegs`, planned with the hive: about every 6.5 m, a leg that would stand on a street or its
@@ -181,6 +182,24 @@ See README.md for setup and docs/design.md for the design direction.
   lots there are never laid out (`LotsAlong`; a lot whose partner went stands alone), site cells there
   are not free (no undercity entrances) and catwalks do not cross them. `MegastructureTests` check
   frequency, street clearance, leg spans, nothing built underneath, and that every tower can be climbed.
+  - Corporate megastructures (`Megastructures.Corp.cs`, `Salt.Corporate`): up to four tries per region, each
+    a kind: an OCP-style headquarters (`CorpTower`: lobby, then tiers widening upward), a FIESP-style
+    truncated pyramid (`CorpPyramid`: floors stepping in 0.5 to 1.5 m front and back), a Sears-style
+    `TowerBundle` (podium, grid of tubes ending at different heights) on a site found by `PlanSite`: a
+    spot over the district's ground, moved to the middle of the room between the streets either way
+    (measured in 2 m steps), as big as that room allows, deep side where there is more room, faced toward
+    the nearest street (`Site`'s local +Y). They stand on a plaza (`AddCorpPlaza`): level at the highest
+    ground (`Level`), a `RetainingWall` base, steps across the front, stone paving, planters, lamps, a lit
+    pylon. The `Gateway` takes a Corp Core street instead: two towers clear of its sidewalks (`Parts`
+    0 and 1, roofs in `Tops`) and a bridge block between them (`Parts[2]`, `SpanBottom` at least 12 m over
+    the street). Corporate buildings use finishes (`GlassFinish`, `BronzeFinish`, `StoneFinish`: building
+    styles 4 to 6, which the renderer colors its own way).
+  - Ruins (`Megastructures.Ruins.cs`, `Salt.Ruins`, the Slag, chance 0.6 per region): one or two
+    `RuinedTowers`, each 3 × 3 shafts broken at different heights, one side fallen further; bare columns,
+    hanging slabs, rubble and trees on the ledges, rubble and a wood on the ground.
+  - `MegastructureTests` also check a couple of every kind wherever they stand for shared faces, floating
+    and hanging blocks, street clearance and steps up to raised plazas (the general tests cover only the
+    ground round the origin), and that Corp Core has at least 8 per km².
 - Lots keep clear of every street's sidewalks, crossing streets included (`ClearOfRoads`:
   half width plus setback); a blocked lot first gets shallower, then narrower, keeping one end
   flush with its neighbor.
@@ -195,7 +214,7 @@ See README.md for setup and docs/design.md for the design direction.
   Corp Core streets get planted medians (`AddMedians`), broken around every junction, including
   streets ending on them in a T. Like road pieces, median strips end at their joints, with a bevel
   piece on the outside of each bend (`MediansBendWithoutGaps`).
-- `Block.Style` picks a variant: a shade for buildings, a color for signs, awnings, shacks,
+- `Block.Style` picks a variant: a shade for buildings (or a corporate finish, 4 to 6), a color for signs, awnings, shacks,
   containers, wrecks, stalls and machines; paving (concrete, stone, tile, brick, dirt, court),
   monuments (concrete, bronze, red lacquer, dark roof), trees (trunk, two greens), cranes (yellow,
   orange) and roofs (metal, rusted) have a few each. The mesh builder keys materials by kind, district (buildings) and style; buildings
@@ -254,9 +273,8 @@ See README.md for setup and docs/design.md for the design direction.
 - Planned next for roads: arterial tunnels through steep hills (keep a gentle grade, bore
   through, portals at both ends); streets passing under buildings; later megastructures
   with roads through them. Catwalks could link to garage decks (they avoid garages now).
-- Megastructures, planned next: corporate ones littering Corp Core (where many missions take place):
-  an OCP-style stepped HQ, a truncated pyramid, a bundle of towers, blocks straddling a road; ruined
-  megablocks in the Slag. References are listed in docs/design.md.
+- Megastructures, planned next: walkable corporate ones (stairs to podium roofs and terraces), roads
+  running through megastructures, more kinds from the references in docs/design.md.
 - Planned next: vertical access (stair towers, doors, shafts) together with the undercity;
   then highway interchanges with on-ramps.
 - Places are gray boxes too: dressing (props, real signs, lights) will replace them. Next phases:

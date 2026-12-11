@@ -603,19 +603,20 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A lamp post with a lit head.</summary>
-    private void AddLamp(List<Block> blocks, Vector2 at, float yaw, byte color, float height = 4.5f)
+    private void AddLamp(List<Block> blocks, Vector2 at, float yaw, byte color, float height = 4.5f, float? floor = null)
     {
         var pole = new Obb2(at, new Vector2(0.09f), yaw);
         var (low, high) = Terrain.RangeUnder(pole);
+        high = floor ?? high;
         Add(blocks, pole, low - 0.2f, high + height, BlockKind.Column);
         Add(blocks, new Obb2(at, new Vector2(0.3f, 0.18f), yaw), high + height, high + height + 0.22f, BlockKind.Sign, color);
     }
 
     /// <summary>A square planter with a tree in it.</summary>
-    private void AddPlanter(List<Block> blocks, Vector2 at, float half, float yaw, Rng rng, float scale = 1f)
+    private void AddPlanter(List<Block> blocks, Vector2 at, float half, float yaw, Rng rng, float scale = 1f, float? floor = null)
     {
         var box = new Obb2(at, new Vector2(half), yaw);
-        float top = PavedTop(box) + 0.6f;
+        float top = (floor ?? PavedTop(box)) + 0.6f;
         Add(blocks, box, Terrain.RangeUnder(box).Low - 0.15f, top, BlockKind.Median);
         AddTree(blocks, at, yaw, rng, top - 0.05f, scale);
     }

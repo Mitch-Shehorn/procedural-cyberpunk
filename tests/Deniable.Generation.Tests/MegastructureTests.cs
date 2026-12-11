@@ -32,6 +32,199 @@ public static class MegastructureTests
         return blocks;
     }
 
+    private static readonly ulong[] Seeds = { 1337, 2026, 7 };
+
+    /// <summary>Every megastructure planned within about a kilometer of the origin.</summary>
+    private static List<Megastructure> All(CityGenerator gen) =>
+        gen.MegastructuresNear(new Rect2(-1024f, -1024f, 1024f, 1024f)).GroupBy(m => m.Id).Select(g => g.First()).ToList();
+
+    private static readonly MegastructureKind[] Corporate =
+        { MegastructureKind.CorpTower, MegastructureKind.CorpPyramid, MegastructureKind.TowerBundle, MegastructureKind.Gateway };
+
+    /// <summary>The blocks of every column a megastructure's zones reach, and which of them are its own (centered in a zone).</summary>
+    private static (List<Block> Around, List<Block> Own) BlocksOf(CityGenerator gen, Megastructure m)
+    {
+        var b = m.Zones[0].Bounds();
+        foreach (var z in m.Zones)
+        {
+            var o = z.Bounds();
+            b = new Rect2(MathF.Min(b.MinX, o.MinX), MathF.Min(b.MinZ, o.MinZ), MathF.Max(b.MaxX, o.MaxX), MathF.Max(b.MaxZ, o.MaxZ));
+        }
+
+        var around = new List<Block>();
+        int c0x = (int)MathF.Floor(b.MinX / 64f) - 1, c1x = (int)MathF.Floor(b.MaxX / 64f) + 1;
+        int c0z = (int)MathF.Floor(b.MinZ / 64f) - 1, c1z = (int)MathF.Floor(b.MaxZ / 64f) + 1;
+        for (int cz = c0z; cz <= c1z; cz++)
+        for (int cx = c0x; cx <= c1x; cx++) around.AddRange(gen.PlanColumn(cx, cz).Blocks);
+        var own = around.Where(x => x.Kind is not (BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane or BlockKind.Median or BlockKind.Ground)
+            && m.Zones.Any(z => z.Contains(x.Footprint.Center))).ToList();
+        return (around, own);
+    }
+
+    /// <summary>A couple of each kind across the seeds, with their generators.</summary>
+    private static IEnumerable<(CityGenerator Gen, ulong Seed, Megastructure M)> Samples(int perKind)
+    {
+        var count = new Dictionary<MegastructureKind, int>();
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            foreach (var m in All(gen).OrderBy(x => x.Site.Center.Length() + x.Spine.Select(p => p.Length()).DefaultIfEmpty(0f).Min()))
+            {
+                if (count.GetValueOrDefault(m.Kind) >= perKind) continue;
+                count[m.Kind] = count.GetValueOrDefault(m.Kind) + 1;
+                yield return (gen, seed, m);
+            }
+        }
+    }
+
+    [Test]
+    public static void EveryMegastructureKindAppears()
+    {
+        var seen = new HashSet<MegastructureKind>();
+        foreach (ulong seed in Seeds) seen.UnionWith(All(new CityGenerator(Config, seed)).Select(m => m.Kind));
+        var missing = Enum.GetValues<MegastructureKind>().Where(k => !seen.Contains(k)).ToList();
+        Assert.True(missing.Count == 0, $"never planned: {string.Join(", ", missing)}");
+    }
+
+    [Test]
+    public static void CorpCoreIsLitteredWithMegastructures()
+    {
+        // Corporate megastructures, counted against how much Corp Core ground there is (sampled every 64 m).
+        int structures = 0, corpColumns = 0;
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            int here = All(gen).Count(m => Corporate.Contains(m.Kind));
+            int ground = 0;
+            for (int z = -16; z < 16; z++)
+            for (int x = -16; x < 16; x++)
+            {
+                if (gen.Districts.GetDistrict(x * 64f + 32f, z * 64f + 32f) == DistrictType.CorpCore) ground++;
+            }
+
+            Assert.True(ground < 20 || here >= 2, $"seed {seed}: {here} corporate megastructures over {ground} Corp Core columns");
+            structures += here;
+            corpColumns += ground;
+        }
+
+        float perKm2 = structures / (corpColumns * 64f * 64f / 1e6f);
+        Assert.True(perKm2 >= 8f, $"only {perKm2:F1} corporate megastructures per km² of Corp Core");
+    }
+
+    [Test]
+    public static void MegastructuresKeepTheirSurfacesApart()
+    {
+        // The surface, floating and hanging checks the rest of the city gets near the origin, around a couple of
+        // every kind (most stand farther out).
+        var problems = new List<string>();
+        foreach (var (gen, seed, m) in Samples(2))
+        {
+            var (around, own) = BlocksOf(gen, m);
+            var others = around.Where(b => b.Kind is not (BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane or BlockKind.Ground or BlockKind.EntranceStairs)).ToList();
+            foreach (var a in own.Where(b => b.Kind != BlockKind.EntranceStairs))
+            {
+                foreach (var b in others)
+                {
+                    if (a.Equals(b) || (a.Kind == b.Kind && a.Style == b.Style) || !SurfaceTests.Near(a, b)) continue;
+                    if (SurfaceTests.SharedFace(a, b) is { } where && problems.Count < 10) problems.Add($"seed {seed} {m.Kind}: {a.Kind} / {b.Kind} {where}");
+                }
+
+                if (a.Bounds.Min.Y > gen.Terrain.RangeUnder(a.Footprint).High + 0.1f)
+                {
+                    var reach = a.Footprint.Shrink(-0.1f);
+                    bool touches = around.Any(o => !o.Equals(a) && o.Bounds.Min.Y <= a.Bounds.Max.Y + 0.1f && o.Bounds.Max.Y >= a.Bounds.Min.Y - 0.1f
+                        && reach.Overlaps(o.Footprint, 0f));
+                    if (!touches && problems.Count < 10) problems.Add($"seed {seed} {m.Kind}: a {a.Kind} at {a.Footprint.Center}, y {a.Bounds.Min.Y:F1}, floats");
+                }
+
+                if (BlockKinds.RestsOnGround(a.Kind) && a.Kind is not (BlockKind.Paving or BlockKind.Stairs))
+                {
+                    var c = a.Footprint.Center;
+                    float bottom = MathF.Min(MathF.Min(a.BottomAt(0), a.BottomAt(1)), MathF.Min(a.BottomAt(2), a.BottomAt(3)));
+                    bool held = bottom <= gen.Terrain.SurfaceAt(c) + 0.05f || around.Any(o => !o.Equals(a) && o.Footprint.Contains(c)
+                        && o.Bounds.Min.Y < bottom + 0.01f && o.Bounds.Max.Y >= bottom - 0.05f);
+                    if (!held && problems.Count < 10) problems.Add($"seed {seed} {m.Kind}: a {a.Kind} at {c} hangs at {bottom:F1}");
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    [Test]
+    public static void MegastructuresClearTheStreets()
+    {
+        // Nothing of a megastructure over a street lower than 7 m, no leg on one; the gateway's bridge 12 m up.
+        int spans = 0;
+        foreach (var (gen, seed, m) in Samples(3))
+        {
+            var (around, own) = BlocksOf(gen, m);
+            var paving = around.Where(b => b.Kind is BlockKind.Road or BlockKind.Lane or BlockKind.Sidewalk).ToList();
+            foreach (var b in own)
+            {
+                var footprint = b.Footprint.Shrink(0.1f);
+                foreach (var p in paving)
+                {
+                    if (!p.Footprint.Overlaps(footprint, tolerance: 0f)) continue;
+                    float street = footprint.Corners().Append(footprint.Center).Max(q => gen.Roads.StreetHeight(q));
+                    Assert.True(b.Bounds.Min.Y >= street + 7f, $"seed {seed} {m.Kind}: a {b.Kind} at {b.Footprint.Center} hangs {b.Bounds.Min.Y - street:F1} m over a {p.Kind}");
+                    spans++;
+                    break;
+                }
+            }
+
+            if (m.Kind == MegastructureKind.Gateway)
+            {
+                var span = m.Parts[2];
+                Assert.True(paving.Any(p => p.Kind == BlockKind.Road && span.Contains(p.Footprint.Center)), $"seed {seed}: the gateway at {span.Center} spans no street");
+                float street = span.Corners().Append(span.Center).Max(q => gen.Roads.StreetHeight(q));
+                Assert.True(m.SpanBottom >= street + 12f - 0.01f, $"seed {seed}: the gateway at {span.Center} is {m.SpanBottom - street:F1} m over its street");
+            }
+        }
+
+        Assert.True(spans > 0, "no megastructure spans a street at all");
+    }
+
+    [Test]
+    public static void CorporatePlazasCanBeReached()
+    {
+        // A plaza standing above the ground at its front has steps up across it.
+        int raised = 0;
+        foreach (var (gen, seed, m) in Samples(4).Where(x => x.M.Kind is MegastructureKind.CorpTower or MegastructureKind.CorpPyramid or MegastructureKind.TowerBundle))
+        {
+            var f = m.Site;
+            var front = f.ToWorld(new Vector2(0f, f.HalfExtents.Y - 0.2f));
+            if (m.Level - gen.Terrain.SurfaceAt(front) <= 0.3f) continue;
+            raised++;
+            var (_, own) = BlocksOf(gen, m);
+            Assert.True(own.Any(b => b.Kind == BlockKind.EntranceStairs && b.Footprint.Contains(front) && MathF.Abs(b.Bounds.Max.Y - m.Level) < 0.02f),
+                $"seed {seed} {m.Kind}: no steps up to the plaza at {f.Center}, {m.Level - gen.Terrain.SurfaceAt(front):F1} m above the ground in front");
+        }
+
+        Assert.True(raised >= 1, "no raised plazas to check");
+    }
+
+    [Test]
+    public static void NothingIsBuiltUnderAnyMegastructure()
+    {
+        foreach (var (gen, seed, m) in Samples(3))
+        {
+            var b = m.Zones[0].Bounds();
+            int c0x = (int)MathF.Floor(b.MinX / 64f) - 1, c0z = (int)MathF.Floor(b.MinZ / 64f) - 1;
+            for (int cz = c0z; cz <= c0z + 3; cz++)
+            for (int cx = c0x; cx <= c0x + 3; cx++)
+            {
+                var plan = gen.PlanColumn(cx, cz);
+                foreach (var zone in m.Zones)
+                {
+                    Assert.True(!plan.Buildings.Any(x => zone.Overlaps(x.Footprint, 0f)), $"seed {seed} {m.Kind}: a building stands in its ground");
+                    Assert.True(!plan.Parking.Any(x => zone.Overlaps(x.Lot, 0f)), $"seed {seed} {m.Kind}: parking lies in its ground");
+                    Assert.True(!plan.Places.Any(x => zone.Overlaps(x.Lot, 0f)), $"seed {seed} {m.Kind}: a place lies in its ground");
+                }
+            }
+        }
+    }
+
     [Test]
     public static void HiveBlocksAreSemiCommonInResidential()
     {

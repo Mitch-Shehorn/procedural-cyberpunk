@@ -1504,13 +1504,13 @@ public static class SurfaceTests
     }
 
     /// <summary>Whether two blocks' world bounds touch (a block's <see cref="Block.Bounds"/> is unturned: its footprint's are not).</summary>
-    private static bool Near(Block a, Block b) =>
+    internal static bool Near(Block a, Block b) =>
         a.Bounds.Min.Y <= b.Bounds.Max.Y + 0.01f && b.Bounds.Min.Y <= a.Bounds.Max.Y + 0.01f &&
         a.Footprint.Bounds().Expand(0.01f).Overlaps(b.Footprint.Bounds());
 
     /// <summary>Where a and b share a face, or null. Distances are measured between the faces, not from the
     /// world origin, so float error far from it cannot hide or invent a pair.</summary>
-    private static string? SharedFace(Block a, Block b)
+    internal static string? SharedFace(Block a, Block b)
     {
         // Flat tops at one height over overlapping footprints.
         if (FlatTop(a) && FlatTop(b) && MathF.Abs(a.TopAt(0) - b.TopAt(0)) < 0.002f &&

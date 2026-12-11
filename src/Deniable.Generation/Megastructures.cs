@@ -10,11 +10,26 @@ public enum MegastructureKind
     /// galleries on every floor, a stair tower beside it joined to it by bridges.
     /// </summary>
     HiveBlock,
+
+    /// <summary>A corporate headquarters after the OCP tower: a stem widening upward in tiers, on a plaza.</summary>
+    CorpTower,
+
+    /// <summary>A truncated pyramid after FIESP: front and back stepping in floor by floor, on a plaza.</summary>
+    CorpPyramid,
+
+    /// <summary>A bundle of square tubes after the Sears Tower, ending at different heights, on a podium and plaza.</summary>
+    TowerBundle,
+
+    /// <summary>Two towers either side of a street joined high over it by a bridge block of offices.</summary>
+    Gateway,
+
+    /// <summary>The Slag: one or two broken towers, rubble and trees growing up around them.</summary>
+    RuinedTowers,
 }
 
 /// <summary>
-/// A structure too big for a lot, decided from coordinates alone on a coarse grid of regions (one at most
-/// per region, kept inside it), so every chunk works out the same one and builds its own slice.
+/// A structure too big for a lot, decided from coordinates alone on a coarse grid of regions (a few at most
+/// per region, kept inside it and apart), so every chunk works out the same ones and builds its own slice.
 /// </summary>
 /// <remarks>
 /// A hive block's body runs along <see cref="Spine"/> (segment k from point k to k + 1), <see cref="HalfDepth"/>
@@ -33,13 +48,30 @@ public sealed class Megastructure
     /// <summary>The shape's version: for a hive block, straight, curved or bent (see <see cref="CityGenerator.StraightHive"/>).</summary>
     public required byte Variant { get; init; }
 
-    public required Vector2[] Spine { get; init; }
+    public Vector2[] Spine { get; init; } = Array.Empty<Vector2>();
 
-    public required float HalfDepth { get; init; }
+    public float HalfDepth { get; init; }
 
     public required int Floors { get; init; }
 
-    public required float[] FirstFloor { get; init; }
+    public float[] FirstFloor { get; init; } = Array.Empty<float>();
+
+    /// <summary>The site of every kind but the hive block: its local +Y faces the street in front (the gateway's: along its street).</summary>
+    public Obb2 Site { get; init; }
+
+    /// <summary>A corporate plaza's top (paved, level), or the ground the ruins stand on (their lowest point).</summary>
+    public float Level { get; init; }
+
+    /// <summary>The main parts: the gateway's two towers and its bridge; the ruins' towers.</summary>
+    public IReadOnlyList<Obb2> Parts { get; init; } = Array.Empty<Obb2>();
+
+    /// <summary>The gateway's bridge: its underside and top.</summary>
+    public float SpanBottom { get; init; }
+
+    public float SpanTop { get; init; }
+
+    /// <summary>The gateway's towers' roofs (one per tower, in <see cref="Parts"/> order).</summary>
+    public float[] Tops { get; init; } = Array.Empty<float>();
 
     public Obb2? Tower { get; init; }
 
@@ -108,7 +140,7 @@ public sealed partial class CityGenerator
 
     public const float TowerHalfWidth = 4f, TowerHalfDepth = 4.5f;
 
-    private readonly BoundedCache<(int, int), Megastructure?> _megaCache = new(2_000);
+    private readonly BoundedCache<(int, int), List<Megastructure>> _megaCache = new(2_000);
     private readonly BoundedCache<ulong, List<Block>> _megaBlocks = new(64);
 
     /// <summary>Megastructures whose region touches <paramref name="area"/> (each kept inside its region).</summary>
@@ -120,7 +152,7 @@ public sealed partial class CityGenerator
         for (int s = s0; s <= s1; s++)
         for (int r = r0; r <= r1; r++)
         {
-            if (MegastructureIn(r, s) is { } m) found.Add(m);
+            found.AddRange(MegastructuresIn(r, s));
         }
 
         return found;
@@ -138,10 +170,16 @@ public sealed partial class CityGenerator
         return false;
     }
 
-    private Megastructure? MegastructureIn(int r, int s)
+    /// <summary>A region's megastructures: a hive block where its middle is Residential, then corporate ones over
+    /// Corp Core ground and ruins in the Slag, each clear of those planned before it.</summary>
+    private List<Megastructure> MegastructuresIn(int r, int s)
     {
         if (_megaCache.TryGetValue((r, s), out var cached)) return cached;
-        return _megaCache.Set((r, s), PlanHive(r, s));
+        var found = new List<Megastructure>();
+        if (PlanHive(r, s) is { } hive) found.Add(hive);
+        PlanCorporate(r, s, found);
+        PlanRuins(r, s, found);
+        return _megaCache.Set((r, s), found);
     }
 
     /// <summary>The blocks of a megastructure owned by a chunk: those whose footprint's center lies in it.</summary>
@@ -152,7 +190,16 @@ public sealed partial class CityGenerator
             if (!_megaBlocks.TryGetValue(m.Id, out var all))
             {
                 var built = new List<Block>();
-                AddHiveBlock(built, m);
+                switch (m.Kind)
+                {
+                    case MegastructureKind.HiveBlock: AddHiveBlock(built, m); break;
+                    case MegastructureKind.CorpTower: AddCorpTower(built, m); break;
+                    case MegastructureKind.CorpPyramid: AddCorpPyramid(built, m); break;
+                    case MegastructureKind.TowerBundle: AddTowerBundle(built, m); break;
+                    case MegastructureKind.Gateway: AddGateway(built, m); break;
+                    case MegastructureKind.RuinedTowers: AddRuinedTowers(built, m); break;
+                }
+
                 all = new List<Block>(built.Count);
                 foreach (var b in built) AddInPieces(all, b);
                 _megaBlocks.Set(m.Id, all);
@@ -583,7 +630,7 @@ public sealed partial class CityGenerator
                     if (stops[i] - stops[i - 1] <= (end ? HiveGirderSpan * 0.5f : HiveGirderSpan)) continue;
                     // (Its ends a few centimeters inside the legs, not in the plane of their faces.)
                     float g0 = i == 1 ? stops[0] : stops[i - 1] - HiveLegHalfX + 0.05f, g1 = i == stops.Count - 1 ? stops[i] : stops[i] + HiveLegHalfX - 0.05f;
-                    Add(blocks, Local(body, g0, g1, y0 + 0.15f, y1 - 0.15f), under - HiveGirderDepth, under - HiveBeamDepth + 0.01f, BlockKind.Ledge);
+                    Add(blocks, Local(body, g0, g1, y0 + 0.15f, y1 - 0.15f), under - HiveGirderDepth, under - HiveBeamDepth + 0.03f, BlockKind.Ledge);
                 }
             }
 
