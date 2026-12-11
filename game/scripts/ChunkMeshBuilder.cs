@@ -282,10 +282,7 @@ public static class ChunkMeshBuilder
     /// Kinds that always lie on the ground or on paving: their undersides can never be seen or
     /// touched, so they are neither drawn nor collided with (about a sixth of all triangles).
     /// </summary>
-    private static bool RestsOnGround(BlockKind kind) => kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk
-        or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Stairs or BlockKind.RetainingWall or BlockKind.Median
-        or BlockKind.Lane or BlockKind.Rubble or BlockKind.Fence or BlockKind.Column or BlockKind.Shed or BlockKind.Stack or BlockKind.Tank
-        or BlockKind.Paving or BlockKind.Wreck or BlockKind.Stall;
+    private static bool RestsOnGround(BlockKind kind) => BlockKinds.RestsOnGround(kind);
 
     /// <summary>The ground's one material: its colors come from its vertices (see <see cref="CoverColor"/>).</summary>
     private const byte GroundStyle = 255;
@@ -296,6 +293,7 @@ public static class ChunkMeshBuilder
         BlockKind.Building => BuildingShades.Length,
         BlockKind.Sign or BlockKind.Awning or BlockKind.Shack or BlockKind.Container or BlockKind.Wreck or BlockKind.Stall => 6,
         BlockKind.Paving or BlockKind.Monument => 4,
+        BlockKind.Roof => 2,
         BlockKind.Tree => 3,
         BlockKind.Crane => 2,
         _ => 1,
@@ -437,6 +435,7 @@ public static class ChunkMeshBuilder
         BlockKind.Tree => TreeColors[style % TreeColors.Length],
         BlockKind.Crane => CraneColors[style % CraneColors.Length],
         BlockKind.Skeleton => new Color(0.52f, 0.51f, 0.49f),
+        BlockKind.Roof => style == 0 ? new Color(0.3f, 0.32f, 0.34f) : new Color(0.36f, 0.24f, 0.18f),
         BlockKind.Sign => NeonColors[style % NeonColors.Length],
         BlockKind.Awning => AwningColors[style % AwningColors.Length],
         BlockKind.Shack => ShackColors[style % ShackColors.Length],

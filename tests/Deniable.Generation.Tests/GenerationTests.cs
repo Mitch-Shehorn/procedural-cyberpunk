@@ -1380,6 +1380,51 @@ public static class DistrictTests
     }
 
     [Test]
+    public static void MediansBendWithoutGaps()
+    {
+        // Median strips end exactly at their joints, so the outside of every bend needs a bevel piece
+        // like the road's: a point just inside the outer edge, on the bend, is always on a median.
+        var gen = new CityGenerator(Config, 2026);
+        int bends = 0;
+        var area = new Rect2(-512f, -512f, 512f, 512f);
+        var ends = new List<Vector2>();
+        foreach (var roadClass in new[] { RoadClass.Local, RoadClass.Arterial })
+        foreach (var edge in gen.Roads.EdgesNear(area.Expand(64f), roadClass))
+        {
+            ends.Add(edge.Points[0]);
+            ends.Add(edge.Points[^1]);
+        }
+
+        foreach (var edge in gen.Roads.EdgesNear(area, RoadClass.Arterial))
+        {
+            for (int i = 1; i + 1 < edge.Points.Count; i++)
+            {
+                var p = edge.Points[i];
+                if (!area.Contains(p) || ends.Any(e => Vector2.Distance(e, p) < 24f)) continue;
+                var d1 = Vector2.Normalize(p - edge.Points[i - 1]);
+                var d2 = Vector2.Normalize(edge.Points[i + 1] - p);
+                float turn = d1.X * d2.Y - d1.Y * d2.X;
+                if (MathF.Abs(turn) < 0.004f) continue; // a gap under a millimeter: no bevel needed
+                var along = Vector2.Normalize(d1 + d2);
+                var left = new Vector2(-along.Y, along.X);
+                var probe = p + (turn > 0f ? -left : left) * 1.05f;
+                var chunk = ChunkCoord.FromWorld(p.X, 0f, p.Y, Config);
+                bool covered = false;
+                for (int dz = -1; dz <= 1 && !covered; dz++)
+                for (int dx = -1; dx <= 1 && !covered; dx++)
+                {
+                    covered = gen.PlanColumn(chunk.X + dx, chunk.Z + dz).Blocks.Any(b => b.Kind == BlockKind.Median && b.Footprint.Contains(probe));
+                }
+
+                bends++;
+                Assert.True(covered, $"the median bending at {p} leaves a gap at {probe}");
+            }
+        }
+
+        Assert.True(bends > 20, $"only {bends} bends checked");
+    }
+
+    [Test]
     public static void MediansBreakAtEveryJunction()
     {
         // A median never blocks a junction: it stops well short of every street's end (the crossing
@@ -1653,5 +1698,86 @@ public static class PlaceTests
         }
 
         Assert.True(sites >= 4, $"only {sites} construction sites to check");
+    }
+}
+
+public static class UndersideTests
+{
+    /// <summary>
+    /// Kinds drawn without an underside (<see cref="BlockKinds.RestsOnGround"/>) must rest on something: the
+    /// ground, or another block under them. One hanging in the air shows a hole underneath (a crane's magnet
+    /// made as a wreck was the first). Surfaces laid on the ground by construction are left out.
+    /// </summary>
+    [Test]
+    public static void NothingRestingHangsInTheAir()
+    {
+        var problems = new List<string>();
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(WorldConfig.Default, seed);
+            for (int cz = -7; cz < 7; cz++)
+            for (int cx = -7; cx < 7; cx++)
+            {
+                var blocks = gen.PlanColumn(cx, cz).Blocks;
+                foreach (var b in blocks)
+                {
+                    if (!BlockKinds.RestsOnGround(b.Kind) || b.Kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane
+                            or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Paving or BlockKind.Median or BlockKind.Stairs)
+                    {
+                        continue;
+                    }
+
+                    float bottom = MathF.Min(MathF.Min(b.BottomAt(0), b.BottomAt(1)), MathF.Min(b.BottomAt(2), b.BottomAt(3)));
+                    var c = b.Footprint.Center;
+                    if (bottom <= gen.Terrain.SurfaceAt(c) + 0.05f) continue;
+
+                    bool held = blocks.Any(o => !o.Equals(b) && o.Footprint.Contains(c) && o.Bounds.Min.Y < bottom + 0.01f && o.Bounds.Max.Y >= bottom - 0.05f);
+                    if (!held && problems.Count < 10) problems.Add($"seed {seed}: a {b.Kind} at {c} hangs at {bottom:F2}, {bottom - gen.Terrain.SurfaceAt(c):F2} over the ground");
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+}
+
+public static class FloatingTests
+{
+    /// <summary>
+    /// Every block touches the ground or another block (within 10 cm): nothing hangs in the air on its own.
+    /// A passage light left under a shanty with no ceiling over it was the first case found.
+    /// </summary>
+    [Test]
+    public static void NothingFloats()
+    {
+        var problems = new List<string>();
+        var floating = new Dictionary<BlockKind, int>();
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(WorldConfig.Default, seed);
+            for (int cz = -6; cz < 6; cz++)
+            for (int cx = -6; cx < 6; cx++)
+            {
+                var around = new List<Block>();
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++) around.AddRange(gen.PlanColumn(cx + dx, cz + dz).Blocks);
+
+                foreach (var b in gen.PlanColumn(cx, cz).Blocks)
+                {
+                    if (b.Kind is BlockKind.Ground) continue;
+                    if (b.Bounds.Min.Y <= gen.Terrain.RangeUnder(b.Footprint).High + 0.1f) continue;
+                    var reach = b.Footprint.Shrink(-0.1f);
+                    bool touches = around.Any(o => !o.Equals(b) && o.Bounds.Min.Y <= b.Bounds.Max.Y + 0.1f && o.Bounds.Max.Y >= b.Bounds.Min.Y - 0.1f
+                        && reach.Overlaps(o.Footprint, 0f));
+                    if (!touches)
+                    {
+                        floating[b.Kind] = floating.GetValueOrDefault(b.Kind) + 1;
+                        if (problems.Count < 8) problems.Add($"seed {seed}: a {b.Kind} at {b.Footprint.Center} floats at {b.Bounds.Min.Y:F2}");
+                    }
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, string.Join(", ", floating.Select(kv => $"{kv.Value} {kv.Key}")) + "\n" + string.Join("\n", problems));
     }
 }

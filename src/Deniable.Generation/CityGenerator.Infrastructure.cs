@@ -163,8 +163,25 @@ public sealed partial class CityGenerator
             if (!hasMedian) continue;
 
             float halfWidth = edge.Class == RoadClass.Arterial ? 1.2f : 0.9f;
+            bool NearJunction(Vector2 at, float reach)
+            {
+                foreach (var (point, width) in junctions)
+                {
+                    if (Vector2.Distance(at, point) < width * 0.5f + Config.StreetSetback + 4f + reach) return true;
+                }
+
+                return false;
+            }
+
             foreach (var segment in edge.Segments)
             {
+                // The outside of a bend: a bevel piece, as for the road (strips end exactly at their joints).
+                if (segment.Index > 0 && chunk.Contains(segment.A) && !NearJunction(segment.A, MedianTile * 0.5f)
+                    && Obb2.Joint(edge.Segments[segment.Index - 1].A, segment.A, segment.B, halfWidth) is { } joint)
+                {
+                    blocks.Add(Block.Draped(joint, Roads.StreetHeight, MedianTop, MedianTop + 0.3f, BlockKind.Median));
+                }
+
                 if (!chunk.Contains(segment.Midpoint)) continue;
 
                 float length = Vector2.Distance(segment.A, segment.B);
@@ -173,18 +190,7 @@ public sealed partial class CityGenerator
                 {
                     var p = Vector2.Lerp(segment.A, segment.B, i / (float)pieces);
                     var q = Vector2.Lerp(segment.A, segment.B, (i + 1) / (float)pieces);
-                    var mid = (p + q) * 0.5f;
-                    bool nearJunction = false;
-                    foreach (var (point, width) in junctions)
-                    {
-                        if (Vector2.Distance(mid, point) < width * 0.5f + Config.StreetSetback + 4f + length / pieces * 0.5f)
-                        {
-                            nearJunction = true;
-                            break;
-                        }
-                    }
-
-                    if (nearJunction) continue;
+                    if (NearJunction((p + q) * 0.5f, length / pieces * 0.5f)) continue;
                     var strip = Obb2.AlongSegment(p, q, halfWidth, 0f);
                     blocks.Add(Block.Draped(strip, Roads.StreetHeight, MedianTop, MedianTop + 0.3f, BlockKind.Median));
                 }

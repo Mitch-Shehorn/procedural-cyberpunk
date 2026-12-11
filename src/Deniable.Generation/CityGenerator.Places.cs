@@ -191,6 +191,7 @@ public sealed partial class CityGenerator
         var corridor = Local(f, -PassageHalfWidth, PassageHalfWidth, -h.Y - 0.6f, h.Y + 0.6f);
 
         var kept = new List<Block>();
+        bool bridged = false;
         for (int i = first; i < blocks.Count; i++)
         {
             var block = blocks[i];
@@ -213,7 +214,11 @@ public sealed partial class CityGenerator
 
             if (x0 < -PassageHalfWidth - 0.01f) kept.Add(Piece(x0, -PassageHalfWidth, bottom, top));
             if (x1 > PassageHalfWidth + 0.01f) kept.Add(Piece(PassageHalfWidth, x1, bottom, top));
-            if (top > ceiling + 0.01f) kept.Add(Piece(MathF.Max(x0, -PassageHalfWidth), MathF.Min(x1, PassageHalfWidth), ceiling, top));
+            if (top > ceiling + 0.01f && x0 < PassageHalfWidth && x1 > -PassageHalfWidth)
+            {
+                kept.Add(Piece(MathF.Max(x0, -PassageHalfWidth), MathF.Min(x1, PassageHalfWidth), ceiling, top));
+                bridged = true;
+            }
 
             Block Piece(float a, float c, float lo, float hi) =>
                 Block.FromFootprint(Local(f, a, c, z0, z1), lo, hi, BlockKind.Building) with { Style = block.Style };
@@ -222,8 +227,9 @@ public sealed partial class CityGenerator
         blocks.RemoveRange(first, blocks.Count - first);
         blocks.AddRange(kept);
 
+        // Paved through; lit only under a ceiling (a shanty or a ruin with nothing over the way gets a path, no light).
         Pave(blocks, PassageThrough(b), BrickPaving);
-        Add(blocks, Local(f, -0.12f, 0.12f, -h.Y + 0.6f, h.Y - 0.6f), ceiling - 0.14f, ceiling - 0.04f, BlockKind.Sign, ColdLight);
+        if (bridged) Add(blocks, Local(f, -0.12f, 0.12f, -h.Y + 0.6f, h.Y - 0.6f), ceiling - 0.14f, ceiling - 0.04f, BlockKind.Sign, ColdLight);
     }
 
     // ---- geometry
@@ -469,8 +475,8 @@ public sealed partial class CityGenerator
         float ry0 = y0 - 0.6f, ry1 = y1 + 0.6f, ridgeY = (ry0 + ry1) * 0.5f;
         float ridge = eave + MathF.Min((ry1 - ry0) * 0.2f, 5f);
         const float RoofThickness = 0.3f;
-        blocks.Add(Block.Draped(Local(frame, x0 - 0.6f, x1 + 0.6f, ry0, ridgeY), new Vector4(eave, eave, ridge, ridge), RoofThickness, BlockKind.Shed));
-        blocks.Add(Block.Draped(Local(frame, x0 - 0.6f, x1 + 0.6f, ridgeY, ry1), new Vector4(ridge, ridge, eave, eave), RoofThickness, BlockKind.Shed));
+        blocks.Add(Block.Draped(Local(frame, x0 - 0.6f, x1 + 0.6f, ry0, ridgeY), new Vector4(eave, eave, ridge, ridge), RoofThickness, BlockKind.Roof));
+        blocks.Add(Block.Draped(Local(frame, x0 - 0.6f, x1 + 0.6f, ridgeY, ry1), new Vector4(ridge, ridge, eave, eave), RoofThickness, BlockKind.Roof));
         float Underside(float y) => eave + (ridge - eave) * (1f - MathF.Abs(y - ridgeY) / (ridgeY - ry0)) - RoofThickness;
 
         // Columns along the front and back, down the sides of a deep hall, and under the ridge of a very deep one.
@@ -544,11 +550,20 @@ public sealed partial class CityGenerator
         foreach (float ay in aisles)
         {
             Add(blocks, Local(frame, x0 + 1f, x1 - 1f, ay - 0.08f, ay + 0.08f), eave - 0.92f, eave - 0.8f, BlockKind.Sign, light);
+            // Hung from the roof on rods.
+            for (float x = x0 + 2f; x < x1 - 1.5f; x += 4f)
+            {
+                Add(blocks, Local(frame, x - 0.03f, x + 0.03f, ay - 0.03f, ay + 0.03f), eave - 0.8f, Underside(ay) + 0.05f, BlockKind.Railing);
+            }
         }
 
         // The sign over the way in, under the front eave.
         float w = MathF.Min((x1 - x0) * 0.3f, 6f);
         Add(blocks, Local(frame, -w, w, y1 + 0.2f, y1 + 0.35f), eave - 1.7f, eave - 0.45f, BlockKind.Sign, (byte)rng.Range(0, 6));
+        foreach (float x in new[] { -w * 0.7f, w * 0.7f })
+        {
+            Add(blocks, Local(frame, x - 0.03f, x + 0.03f, y1 + 0.245f, y1 + 0.305f), eave - 0.45f, Underside(y1 + 0.275f) + 0.05f, BlockKind.Railing);
+        }
     }
 
     /// <summary>A stall at (<paramref name="cx"/>, <paramref name="cy"/>), its counter facing <paramref name="facing"/> (±1 along the frame's Y): shelves behind, a canopy on two posts, a lantern.</summary>
@@ -726,7 +741,7 @@ public sealed partial class CityGenerator
         var tip = mast + toward * (reach - 0.3f);
         float magnet = Terrain.RangeUnder(new Obb2(tip, new Vector2(0.8f), boom.Yaw)).High + rng.Range(3f, 5f);
         Add(blocks, new Obb2(tip, new Vector2(0.04f), boom.Yaw), magnet + 0.35f, mastTop, BlockKind.Crane, 1);
-        Add(blocks, new Obb2(tip, new Vector2(0.8f), boom.Yaw + 0.3f), magnet, magnet + 0.35f, BlockKind.Wreck, 5);
+        Add(blocks, new Obb2(tip, new Vector2(0.8f), boom.Yaw + 0.3f), magnet, magnet + 0.35f, BlockKind.Monument, DarkRoof); // hangs: drawn from below
     }
 
     // ---- container yards
