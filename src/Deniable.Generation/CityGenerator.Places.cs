@@ -68,7 +68,7 @@ public sealed partial class CityGenerator
                 PlaceKind.ContainerYard => h.X >= 13f && h.Y >= 9f,
                 PlaceKind.Junkyard => h.X >= 4.5f && h.Y >= 4.5f,
                 PlaceKind.Shrine => h.X >= 3f && h.Y >= 4.6f,
-                PlaceKind.SportsCage => h.X >= 6.5f && h.Y >= 6.5f,
+                PlaceKind.SportsCage => h.X >= 6.5f && h.Y >= 6.5f && high - low <= SportsCageRelief,
                 PlaceKind.Gardens => h.X >= 4.5f && h.Y >= 5f,
                 PlaceKind.NightMarket => h.X >= 3.8f && h.Y >= 6f,
                 PlaceKind.Substation => h.X >= 7f && h.Y >= 7.5f,
@@ -593,11 +593,11 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A concrete bench whose seat faces along its local +Y, with a backrest behind it.</summary>
-    private void AddBench(List<Block> blocks, Vector2 at, float yaw)
+    private void AddBench(List<Block> blocks, Vector2 at, float yaw, float? floor = null)
     {
         var seat = new Obb2(at, new Vector2(0.9f, 0.22f), yaw);
         var (low, high) = Terrain.RangeUnder(seat);
-        float top = high + PavingLift + 0.45f;
+        float top = (floor ?? high + PavingLift) + 0.45f;
         Add(blocks, seat, low - 0.15f, top, BlockKind.Monument, Concrete);
         Add(blocks, new Obb2(seat.ToWorld(new Vector2(0f, -0.28f)), new Vector2(0.85f, 0.06f), yaw), low - 0.15f, top + 0.45f, BlockKind.Monument, Concrete);
     }
@@ -1163,34 +1163,10 @@ public sealed partial class CityGenerator
             AddStairsIn(blocks, sk, -1.6f, 1.6f, s.Y, s.Y + MathF.Min(steps * 0.3f, 3.1f), stepsLow, p.Floor, towardPositiveZ: false);
         }
 
-        // The stair bay at one end: two lanes side by side, flights alternating between them (A climbs
-        // toward +Y, B back toward -Y), so each flight starts where the one before it arrived.
-        float ax0 = -s.X + 0.8f, ax1 = ax0 + 1.4f, bx0 = ax1 + 0.3f, bx1 = bx0 + 1.4f;
-        float ya = -s.Y + 1.5f, yb = ya + 20f * StairTread;
-        for (int k = 0; k < p.Levels; k++)
-        {
-            bool laneA = k % 2 == 0;
-            AddStairsIn(blocks, sk, laneA ? ax0 : bx0, laneA ? ax1 : bx1, ya, yb, p.FloorTop(k), p.FloorTop(k + 1), towardPositiveZ: laneA);
-        }
-
-        // Floor slabs, each holed over the flight arriving from below and railed around the hole except where people step off.
-        for (int k = 1; k <= p.Levels; k++)
-        {
-            bool fromA = (k - 1) % 2 == 0;
-            float hx0 = fromA ? ax0 : bx0, hx1 = fromA ? ax1 : bx1;
-            float top = p.FloorTop(k), bottom = top - 0.3f;
-            Add(blocks, Local(sk, -s.X, hx0, -s.Y, s.Y), bottom, top, BlockKind.Skeleton);
-            Add(blocks, Local(sk, hx1, s.X, -s.Y, s.Y), bottom, top, BlockKind.Skeleton);
-            Add(blocks, Local(sk, hx0, hx1, -s.Y, ya), bottom, top, BlockKind.Skeleton);
-            Add(blocks, Local(sk, hx0, hx1, yb, s.Y), bottom, top, BlockKind.Skeleton);
-
-            float rail = top + 1.05f;
-            Add(blocks, Local(sk, hx0 - 0.15f, hx0 - 0.05f, ya, yb), top, rail, BlockKind.Railing);
-            Add(blocks, Local(sk, hx1 + 0.05f, hx1 + 0.15f, ya, yb), top, rail, BlockKind.Railing);
-            // The flight from A arrives at yb, from B at ya: rail the other end.
-            if (fromA) Add(blocks, Local(sk, hx0 - 0.15f, hx1 + 0.15f, ya - 0.15f, ya - 0.05f), top, rail, BlockKind.Railing);
-            else Add(blocks, Local(sk, hx0 - 0.15f, hx1 + 0.15f, yb + 0.05f, yb + 0.15f), top, rail, BlockKind.Railing);
-        }
+        var levels = new float[p.Levels + 1];
+        for (int k = 0; k <= p.Levels; k++) levels[k] = p.FloorTop(k);
+        AddStairCore(blocks, sk, levels, BlockKind.Skeleton);
+        float ya = -s.Y + StairBayStart, yb = ya + StairRun, bx1 = -s.X + StairLaneInset + 2f * StairLane + StairLaneGap;
 
         // Columns on a grid about 6 m apart, clear of the stair bay; stubs of the next floor's on the top slab.
         int nx = Math.Max(2, (int)MathF.Round(s.X * 2f / 6f) + 1), ny = Math.Max(2, (int)MathF.Round(s.Y * 2f / 6f) + 1);
@@ -1267,6 +1243,51 @@ public sealed partial class CityGenerator
             if (!rng.Chance(0.75f)) continue;
             var heap = Local(pit, sx > 0f ? s.X - 3.2f : -s.X + 0.6f, sx > 0f ? s.X - 0.6f : -s.X + 3.2f, -s.Y + 0.6f, -s.Y + 2.6f);
             Add(blocks, heap, f - 0.1f, f + rng.Range(1f, 2.2f), BlockKind.Rubble);
+        }
+    }
+
+    /// <summary>Where a stair core's flights run in its frame: lanes 1.4 m wide from 0.8 m in from its -X side, 0.3 m apart...</summary>
+    private const float StairLaneInset = 0.8f, StairLane = 1.4f, StairLaneGap = 0.3f;
+
+    /// <summary>...from 1.5 m in from its -Y side, each flight 20 treads long (5 m).</summary>
+    private const float StairBayStart = 1.5f, StairRun = 20f * StairTread;
+
+    /// <summary>
+    /// Switchback stairs through a stack of floor slabs, used by construction sites and megastructures' stair
+    /// towers: two lanes side by side at the frame's -X end, flights alternating between them (A climbs toward
+    /// +Y, B back toward -Y) so each starts where the one before arrived; flight k runs from
+    /// <paramref name="levels"/>[k] to [k + 1] (any rise: the treads share the run). Every slab above the first
+    /// covers the frame, holed over the flight arriving from below and railed round the hole except where people
+    /// step off. The first level's floor is left to the caller. The frame needs 1.5 m landings past the lanes'
+    /// ends (8.2 m deep at least) and 4.3 m for the lanes across.
+    /// </summary>
+    private static void AddStairCore(List<Block> blocks, Obb2 frame, IReadOnlyList<float> levels, BlockKind slab)
+    {
+        var s = frame.HalfExtents;
+        float ax0 = -s.X + StairLaneInset, ax1 = ax0 + StairLane, bx0 = ax1 + StairLaneGap, bx1 = bx0 + StairLane;
+        float ya = -s.Y + StairBayStart, yb = ya + StairRun;
+        for (int k = 0; k + 1 < levels.Count; k++)
+        {
+            bool laneA = k % 2 == 0;
+            AddStairsIn(blocks, frame, laneA ? ax0 : bx0, laneA ? ax1 : bx1, ya, yb, levels[k], levels[k + 1], towardPositiveZ: laneA);
+        }
+
+        for (int k = 1; k < levels.Count; k++)
+        {
+            bool fromA = (k - 1) % 2 == 0;
+            float hx0 = fromA ? ax0 : bx0, hx1 = fromA ? ax1 : bx1;
+            float top = levels[k], bottom = top - 0.3f;
+            Add(blocks, Local(frame, -s.X, hx0, -s.Y, s.Y), bottom, top, slab);
+            Add(blocks, Local(frame, hx1, s.X, -s.Y, s.Y), bottom, top, slab);
+            Add(blocks, Local(frame, hx0, hx1, -s.Y, ya), bottom, top, slab);
+            Add(blocks, Local(frame, hx0, hx1, yb, s.Y), bottom, top, slab);
+
+            float rail = top + 1.05f;
+            Add(blocks, Local(frame, hx0 - 0.15f, hx0 - 0.05f, ya, yb), top, rail, BlockKind.Railing);
+            Add(blocks, Local(frame, hx1 + 0.05f, hx1 + 0.15f, ya, yb), top, rail, BlockKind.Railing);
+            // The flight from A arrives at yb, from B at ya: rail the other end.
+            if (fromA) Add(blocks, Local(frame, hx0 - 0.15f, hx1 + 0.15f, ya - 0.15f, ya - 0.05f), top, rail, BlockKind.Railing);
+            else Add(blocks, Local(frame, hx0 - 0.15f, hx1 + 0.15f, yb + 0.05f, yb + 0.15f), top, rail, BlockKind.Railing);
         }
     }
 

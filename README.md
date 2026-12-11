@@ -109,7 +109,11 @@ connections first, then cut into bands:
    Others become places to find: plazas with monuments or fountains, market halls and
    night markets, construction sites you can climb, container yards, junkyards, truck
    depots, substations, sports cages, gardens, shrines, camps, and hidden courtyards
-   behind the street reached through passages under the buildings in front.
+   behind the street reached through passages under the buildings in front. Bigger than
+   any lot, megastructures span several blocks: hive blocks in Residential, slabs 12 to 22
+   floors high and up to 180 m long, straight, curved or bent, raised on rows of piers and
+   girders over the streets, with railed galleries on every floor and a separate stair tower
+   bridged to them.
 3. **Connectors:** catwalks and skybridges between nearby buildings, and undercity
    entrances (sealed for now): concrete stairwell pits dug into open ground beside
    sidewalks, one at the best spot in each 160 m region

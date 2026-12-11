@@ -1301,7 +1301,8 @@ public static class DistrictTests
             for (int cz = -6; cz <= 6; cz++)
             for (int cx = -6; cx <= 6; cx++)
             {
-                var blocks = gen.PlanColumn(cx, cz).Blocks;
+                var plan = gen.PlanColumn(cx, cz);
+                var blocks = plan.Blocks;
                 var paving = new List<Block>();
                 for (int dz = -1; dz <= 1; dz++)
                 for (int dx = -1; dx <= 1; dx++)
@@ -1309,7 +1310,9 @@ public static class DistrictTests
                     paving.AddRange(gen.PlanColumn(cx + dx, cz + dz).Blocks.Where(b => b.Kind is BlockKind.Road or BlockKind.Lane or BlockKind.Sidewalk));
                 }
 
-                foreach (var d in blocks.Where(b => Details.Contains(b.Kind)))
+                // (Megastructures span streets on purpose: HiveBlockTests hold them to their own clearance.)
+                foreach (var d in blocks.Where(b => Details.Contains(b.Kind)
+                    && !plan.Megastructures.Any(m => m.Zones.Any(z => z.Contains(b.Footprint.Center)))))
                 {
                     var footprint = d.Footprint.Shrink(0.1f);
                     foreach (var p in paving)
@@ -1699,6 +1702,41 @@ public static class PlaceTests
     }
 
     [Test]
+    public static void SportsCourtsAreLevel()
+    {
+        // A court is flat at the highest ground under its cage (on a walled base where the ground falls away),
+        // and where its base stands above the ground at the gate there are steps up.
+        int cages = 0, raised = 0;
+        foreach (ulong seed in new ulong[] { 1337, 2026, 7 })
+        {
+            var gen = new CityGenerator(Config, seed);
+            foreach (var (plan, p) in Places(gen, 12).Where(x => x.Place.Kind == PlaceKind.SportsCage))
+            {
+                cages++;
+                var court = plan.Blocks.Where(b => b.Kind == BlockKind.Paving && p.Lot.Contains(b.Footprint.Center)).ToList();
+                Assert.True(court.Count > 0, $"cage at {p.Lot.Center}: no court");
+                float top = court[0].Bounds.Max.Y;
+                foreach (var b in court)
+                {
+                    for (int i = 0; i < 4; i++) Assert.True(MathF.Abs(b.TopAt(i) - top) < 1e-3f, $"cage at {p.Lot.Center}: the court is not level");
+                }
+
+                float high = gen.Terrain.RangeUnder(p.Lot).High;
+                Assert.True(top >= high, $"cage at {p.Lot.Center}: the court lies {high - top:F2} m under the ground");
+                float gate = gen.Terrain.SurfaceAt(p.Lot.Center + p.Front * (Vector2.Dot(p.Front, p.Lot.AxisZ) is var d && MathF.Abs(d) > 0.7f ? p.Lot.HalfExtents.Y : p.Lot.HalfExtents.X));
+                if (top - gate > 0.3f)
+                {
+                    raised++;
+                    Assert.True(plan.Blocks.Any(b => b.Kind == BlockKind.EntranceStairs && p.Lot.Contains(b.Footprint.Center) && MathF.Abs(b.Bounds.Max.Y - top + 0.01f) < 0.02f),
+                        $"cage at {p.Lot.Center}: no steps up to a court {top - gate:F1} m above the gate");
+                }
+            }
+        }
+
+        Assert.True(cages >= 4 && raised >= 1, $"only {cages} cages ({raised} raised) to check");
+    }
+
+    [Test]
     public static void ConstructionSitesCanBeClimbed()
     {
         // From the gate up the steps to the ground floor, then for every floor: a flight to the next,
@@ -1768,7 +1806,12 @@ public static class UndersideTests
             for (int cz = -7; cz < 7; cz++)
             for (int cx = -7; cx < 7; cx++)
             {
+                // Owned geometry may hang over into neighbors: look for support there too.
                 var blocks = gen.PlanColumn(cx, cz).Blocks;
+                var around = new List<Block>();
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++) around.AddRange(gen.PlanColumn(cx + dx, cz + dz).Blocks);
+
                 foreach (var b in blocks)
                 {
                     if (!BlockKinds.RestsOnGround(b.Kind) || b.Kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane
@@ -1781,7 +1824,7 @@ public static class UndersideTests
                     var c = b.Footprint.Center;
                     if (bottom <= gen.Terrain.SurfaceAt(c) + 0.05f) continue;
 
-                    bool held = blocks.Any(o => !o.Equals(b) && o.Footprint.Contains(c) && o.Bounds.Min.Y < bottom + 0.01f && o.Bounds.Max.Y >= bottom - 0.05f);
+                    bool held = around.Any(o => !o.Equals(b) && o.Footprint.Contains(c) && o.Bounds.Min.Y < bottom + 0.01f && o.Bounds.Max.Y >= bottom - 0.05f);
                     if (!held && problems.Count < 10) problems.Add($"seed {seed}: a {b.Kind} at {c} hangs at {bottom:F2}, {bottom - gen.Terrain.SurfaceAt(c):F2} over the ground");
                 }
             }

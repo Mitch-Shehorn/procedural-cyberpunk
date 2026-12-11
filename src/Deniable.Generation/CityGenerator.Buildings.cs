@@ -431,7 +431,9 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A fence around a lot just inside its edge, following the ground, with a gate in the middle of the front.</summary>
-    private void AddFence(List<Block> blocks, Obb2 lot, Vector2 front, float gate, float height = 2.4f)
+    /// <param name="top">Where given, every tile reaches up to it from below the ground (a fence round a level floor);
+    /// otherwise tiles follow the ground, <paramref name="height"/> above it.</param>
+    private void AddFence(List<Block> blocks, Obb2 lot, Vector2 front, float gate, float height = 2.4f, float? top = null)
     {
         const float Thickness = 0.12f;
         float Height = height;
@@ -469,7 +471,8 @@ public sealed partial class CityGenerator
             if (Vector2.Distance(p, q) < 0.2f) return;
             var inward = Vector2.Normalize(lot.Center - (p + q) * 0.5f);
             var piece = Obb2.AlongSegment(p + inward * (Thickness * 0.5f + 0.05f), q + inward * (Thickness * 0.5f + 0.05f), Thickness * 0.5f, 0f);
-            blocks.Add(Block.Draped(piece, Terrain.SurfaceAt, Height, Height + 0.4f, BlockKind.Fence));
+            if (top is { } level) blocks.Add(Block.FromFootprint(piece, Terrain.RangeUnder(piece).Low - 0.4f, level, BlockKind.Fence));
+            else blocks.Add(Block.Draped(piece, Terrain.SurfaceAt, Height, Height + 0.4f, BlockKind.Fence));
         }
     }
 

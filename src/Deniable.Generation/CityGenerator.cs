@@ -191,9 +191,11 @@ public sealed partial class CityGenerator
 
         AddParking(blocks, parking);
         foreach (var place in places) AddPlace(blocks, place);
+        var megastructures = MegastructuresNear(chunk);
+        AddMegastructures(blocks, chunk, megastructures);
 
-        // 3. Connectors: catwalks between buildings (never through a garage or over a place), undercity entrances
-        AddCatwalks(blocks, buildings, parking, places);
+        // 3. Connectors: catwalks between buildings (never through a garage, over a place or into a megastructure), undercity entrances
+        AddCatwalks(blocks, buildings, parking, places, megastructures);
         AddEntrances(blocks, chunk, entrances);
 
         var center = chunk.Center;
@@ -206,6 +208,7 @@ public sealed partial class CityGenerator
             Buildings = buildings,
             Parking = parking,
             Places = places,
+            Megastructures = megastructures,
             Entrances = entrances.Where(e => chunk.Contains(Terrain.CellRect(e.Cell.I, e.Cell.J).Center)).ToList(),
             Blocks = blocks,
             Ground = ground,

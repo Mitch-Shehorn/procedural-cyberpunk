@@ -55,5 +55,6 @@ public static class DeterministicHash
         public const long BuildingForm = 18;
         public const long GroundCover = 19;
         public const long Places = 20;
+        public const long Megastructures = 21;
     }
 }
