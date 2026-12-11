@@ -10,7 +10,7 @@ See README.md for setup and docs/design.md for the design direction.
   build and test without the Godot SDK, and may later run on a headless co-op server.
   `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
   `.Infrastructure.cs` (terrain, streets, highways), `.Lots.cs` (lot field, conflict rule,
-  buildings), `.Buildings.cs` (building forms), `.Parking.cs` (surface lots, garages), `.Places.cs` (places to find), `.Walls.cs` (retaining walls),
+  buildings), `.Buildings.cs` (building forms), `.Parking.cs` (surface lots, garages), `.Places.cs` and `.PlaceKinds.cs` (places to find), `.Walls.cs` (retaining walls),
   `.Connectors.cs` (catwalks, stairs) and `Entrances.cs`; the ground mesh is `Ground.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
   collision; they hold no generation rules.
@@ -129,12 +129,19 @@ See README.md for setup and docs/design.md for the design direction.
   its verdict; `ColumnPlan.Places`). Big places stand on frontage slots laid out big for them in
   `AddLots` (`PlaceSlot`, their own random stream; `DistrictProfile.PlaceChance` and sizes); a place
   slot wins a tie against any other lot of its rank. Small ones take lots the open-lot roll left
-  empty. Corp Core: plazas (a monument: obelisk, twisted slab stack, giant statue or corporate
-  monolith), construction sites. Residential: construction sites, plazas, shrines. Market: market
-  halls (stalls under an open-sided pitched roof), shrines. Industrial: container yards with a
-  gantry crane, junkyards, construction sites. Slag: junkyards, market halls, shrines. A place that
-  does not fit (too small, too steep) falls back to a simpler one, or the lot gets a building.
-  Everything a place adds stays on its lot (`PlaceTests`).
+  empty. Corp Core: plazas, construction sites. Residential: construction sites, plazas, shrines,
+  sports cages, community gardens. Market: market halls, night markets, shrines. Industrial:
+  container yards with a gantry crane, junkyards, truck depots, substations, construction sites.
+  Slag: junkyards, camps, market halls, shrines. A place that does not fit (too small, too steep)
+  falls back to another, or the lot gets a building. Everything a place adds stays on its lot
+  (`PlaceTests`).
+  - Variants (`PlaceSite.Variant`, its own roll on `Salt.Places`; `EveryVariantAppears`): plazas
+    have a monument (obelisk, twisted slab stack, giant statue or corporate monolith), a dry
+    fountain basin (water comes later), a grove, or (Corp Core) a giant screen; market halls a
+    pitched, sawtooth or lantern roof; construction sites are a frame or a pit (`PlaceSite.Hole`,
+    dug out of the ground and walled like a parking lot, open toward the street, with stairs
+    down); shrines a gate and house, a pagoda, a statue, or (the Slag) scrap; courtyards a tree, an
+    altar, a hoop or a noodle stand. Kinds with one version have variant 0.
   - Courtyards: back lots in Residential, Market and the Slag (`IsCourtyard`), reached through a
     3.2 m passage through the ground floor of the frontage building in front (`BuildingMass.Passage`,
     `CutPassage`: its walls split either side and bridged at 3.6 m, anything else in the way taken
@@ -160,28 +167,34 @@ See README.md for setup and docs/design.md for the design direction.
   so a road junction covers a lane running into it instead of fighting it for the same plane:
   two kinds never share a surface height); arterials and
   Corp Core streets get planted medians (`AddMedians`), broken around every junction, including
-  streets ending on them in a T.
+  streets ending on them in a T. Like road pieces, median strips end at their joints, with a bevel
+  piece on the outside of each bend (`MediansBendWithoutGaps`).
 - `Block.Style` picks a variant: a shade for buildings, a color for signs, awnings, shacks,
-  containers, wrecks and stalls; paving (concrete, stone, tile, brick), monuments (concrete, bronze,
-  red lacquer, dark roof), trees (trunk, two greens) and cranes (yellow, orange) have a few each. The mesh builder keys materials by kind, district (buildings) and style; buildings
+  containers, wrecks, stalls and machines; paving (concrete, stone, tile, brick, dirt, court),
+  monuments (concrete, bronze, red lacquer, dark roof), trees (trunk, two greens), cranes (yellow,
+  orange) and roofs (metal, rusted) have a few each. The mesh builder keys materials by kind, district (buildings) and style; buildings
   light their windows per district (`Facade`: cold and bright in Corp Core, neon in Market,
   sodium in Industrial, mostly dark in the Slag).
 - Intersections get one 16-sided pad each (eight strips, see `AddRoundPad`), deduplicated
   per junction point; streets meeting there computed that point identically.
 - Generation runs in stages, connections first: infrastructure, massing, connectors,
   then (planned) module fill, dressing, validation. Keep new work inside that order.
+- Nothing floats: every block touches the ground or another block (`NothingFloats`); hang lights
+  and signs on rods. Kinds drawn without an underside (`BlockKinds.RestsOnGround`, in the
+  generator so tests can see it) must stand on the ground or on another block
+  (`NothingRestingHangsInTheAir`): anything that can hang or be seen from below needs another kind.
 - Gray-box output is a list of `Block`s: boxes (plus wedge ramps) turned by `Yaw`
   around their center. `Obb2` is the matching 2D footprint; `Block.Footprint` and
   `Obb2.Corners()` are the single source of truth for rotation, and the mesh builder
   uses them rather than redoing the math. New block kinds need a color in
   `ChunkMeshBuilder.ColorFor` (unknown kinds render magenta). Kinds that always rest on the ground or on
-  paving (`ChunkMeshBuilder.RestsOnGround`) get no underside, drawn or solid; a new kind that
+  paving (`BlockKinds.RestsOnGround`) get no underside, drawn or solid; a new kind that
   can be seen from below must stay out of that list.
 - No two materials share a face: faces of different kinds or styles that face the same way
   never lie in one plane where they overlap, or they flicker (z-fighting). Set a detail a few
   centimeters in or out instead of flush. `SurfaceTests` checks this (paving is layered on
-  purpose and checked by `PavingTests`); measure such distances between the faces, not from
-  the world origin, where float error is centimeters.
+  purpose and checked by `PavingTests`, and its sides are tile joints); measure such distances
+  between the faces, not from the world origin, where float error is centimeters.
 - Enum values in `BlockKind` and salts in `DeterministicHash.Salt` are append-only.
 
 ## Game shell

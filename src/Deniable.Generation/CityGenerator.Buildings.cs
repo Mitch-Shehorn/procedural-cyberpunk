@@ -431,9 +431,10 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A fence around a lot just inside its edge, following the ground, with a gate in the middle of the front.</summary>
-    private void AddFence(List<Block> blocks, Obb2 lot, Vector2 front, float gate)
+    private void AddFence(List<Block> blocks, Obb2 lot, Vector2 front, float gate, float height = 2.4f)
     {
-        const float Height = 2.4f, Thickness = 0.12f;
+        const float Thickness = 0.12f;
+        float Height = height;
         var c = lot.Corners();
         for (int k = 0; k < 4; k++)
         {

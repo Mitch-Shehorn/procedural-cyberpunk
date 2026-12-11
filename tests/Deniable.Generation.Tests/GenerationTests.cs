@@ -1514,6 +1514,10 @@ public static class SurfaceTests
             a.Footprint.Shrink(0.01f).Overlaps(b.Footprint.Shrink(0.01f), 0f))
             return $"tops at y {a.TopAt(0):F2}, {a.Footprint.Center}";
 
+        // Paving's sides are the joints between its draped tiles, inside the slab, or an 8 cm lip at its edge:
+        // whatever stands in it may cross them. Its top is checked above.
+        if (a.Kind == BlockKind.Paving || b.Kind == BlockKind.Paving) return null;
+
         var ca = a.Footprint.Corners();
         var cb = b.Footprint.Corners();
         for (int i = 0; i < 4; i++)
@@ -1577,10 +1581,56 @@ public static class PlaceTests
         }
 
         Expect(DistrictType.CorpCore, PlaceKind.Plaza, PlaceKind.ConstructionSite);
-        Expect(DistrictType.Residential, PlaceKind.Plaza, PlaceKind.ConstructionSite, PlaceKind.Shrine, PlaceKind.Courtyard);
-        Expect(DistrictType.Market, PlaceKind.MarketHall, PlaceKind.Shrine, PlaceKind.Courtyard);
-        Expect(DistrictType.Industrial, PlaceKind.ContainerYard, PlaceKind.Junkyard);
-        Expect(DistrictType.Slag, PlaceKind.Junkyard, PlaceKind.Shrine, PlaceKind.Courtyard, PlaceKind.MarketHall);
+        Expect(DistrictType.Residential, PlaceKind.Plaza, PlaceKind.ConstructionSite, PlaceKind.Shrine, PlaceKind.Courtyard,
+            PlaceKind.SportsCage, PlaceKind.Gardens);
+        Expect(DistrictType.Market, PlaceKind.MarketHall, PlaceKind.Shrine, PlaceKind.Courtyard, PlaceKind.NightMarket);
+        Expect(DistrictType.Industrial, PlaceKind.ContainerYard, PlaceKind.Junkyard, PlaceKind.Substation, PlaceKind.TruckDepot);
+        Expect(DistrictType.Slag, PlaceKind.Junkyard, PlaceKind.Shrine, PlaceKind.Courtyard, PlaceKind.MarketHall, PlaceKind.Camp);
+    }
+
+    [Test]
+    public static void EveryVariantAppears()
+    {
+        // Each version of a place kind turns up somewhere.
+        var seen = new HashSet<(PlaceKind, byte)>();
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            foreach (var (_, p) in Places(new CityGenerator(Config, seed), 16)) seen.Add((p.Kind, p.Variant));
+        }
+
+        void Expect(PlaceKind kind, params byte[] variants)
+        {
+            foreach (byte v in variants) Assert.True(seen.Contains((kind, v)), $"no {kind} of variant {v}");
+        }
+
+        Expect(PlaceKind.Plaza, CityGenerator.MonumentPlaza, CityGenerator.FountainPlaza, CityGenerator.GrovePlaza, CityGenerator.ScreenPlaza);
+        Expect(PlaceKind.MarketHall, CityGenerator.PitchedRoof, CityGenerator.SawtoothRoof, CityGenerator.LanternRoof);
+        Expect(PlaceKind.ConstructionSite, CityGenerator.FrameStage, CityGenerator.PitStage);
+        Expect(PlaceKind.Shrine, CityGenerator.GateShrine, CityGenerator.PagodaShrine, CityGenerator.StatueShrine, CityGenerator.ScrapShrine);
+        Expect(PlaceKind.Courtyard, CityGenerator.TreeCourtyard, CityGenerator.AltarCourtyard, CityGenerator.HoopCourtyard, CityGenerator.NoodleCourtyard);
+    }
+
+    [Test]
+    public static void ConstructionPitsCanBeLeft()
+    {
+        // A pit's stairs run from its floor up to the ground beside the street side, which has no parapet.
+        int pits = 0;
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(Config, seed);
+            foreach (var (plan, p) in Places(gen, 16).Where(x => x.Place.Kind == PlaceKind.ConstructionSite && x.Place.Variant == CityGenerator.PitStage))
+            {
+                pits++;
+                var stairs = plan.Blocks.Where(b => b.Kind == BlockKind.EntranceStairs && p.Hole!.Value.Contains(b.Footprint.Center)).ToList();
+                Assert.True(stairs.Count == 1, $"pit at {p.Lot.Center}: {stairs.Count} flights");
+                var f = stairs[0];
+                Assert.True(MathF.Abs(f.Bounds.Min.Y - p.Floor) < 1e-3f, $"pit at {p.Lot.Center}: the stairs start {f.Bounds.Min.Y - p.Floor:F2} off the floor");
+                float ground = gen.Terrain.SurfaceAt(f.Footprint.Center + p.Front * 1f);
+                Assert.True(f.Bounds.Max.Y >= ground - 0.3f, $"pit at {p.Lot.Center}: the stairs stop {ground - f.Bounds.Max.Y:F2} short of the ground");
+            }
+        }
+
+        Assert.True(pits >= 2, $"only {pits} pits to check");
     }
 
     [Test]
@@ -1595,7 +1645,7 @@ public static class PlaceTests
             checkedPlaces++;
             var lot = p.Lot.Shrink(-0.01f);
             foreach (var b in plan.Blocks.Where(b => p.Lot.Shrink(0.3f).Contains(b.Footprint.Center) && b.Kind is BlockKind.Monument or BlockKind.Crane
-                         or BlockKind.Wreck or BlockKind.Stall or BlockKind.Skeleton or BlockKind.Paving))
+                         or BlockKind.Wreck or BlockKind.Stall or BlockKind.Skeleton or BlockKind.Paving or BlockKind.Machine or BlockKind.Roof or BlockKind.Tree))
             {
                 foreach (var corner in b.Footprint.Corners())
                 {
@@ -1657,7 +1707,7 @@ public static class PlaceTests
         foreach (ulong seed in new ulong[] { 1337, 2026 })
         {
             var gen = new CityGenerator(Config, seed);
-            foreach (var (plan, p) in Places(gen, 16).Where(x => x.Place.Kind == PlaceKind.ConstructionSite))
+            foreach (var (plan, p) in Places(gen, 16).Where(x => x.Place.Kind == PlaceKind.ConstructionSite && x.Place.Variant == CityGenerator.FrameStage))
             {
                 sites++;
                 var inside = plan.Blocks.Where(b => p.Lot.Contains(b.Footprint.Center)).ToList();

@@ -77,7 +77,8 @@ public enum BlockKind
     /// <summary>A heap of rubble from a fallen building.</summary>
     Rubble,
 
-    /// <summary>Paving laid over the ground: plazas, market hall floors, shrine paths, passages.</summary>
+    /// <summary>Paving laid over the ground: plazas, market hall floors, shrine paths, passages. <see cref="Block.Style"/>:
+    /// 0 concrete, 1 stone, 2 tile, 3 brick, 4 dirt, 5 court.</summary>
     Paving,
 
     /// <summary>Monuments, plinths, benches and shrine woodwork. <see cref="Block.Style"/>: 0 concrete, 1 dark bronze, 2 red lacquer, 3 dark roof.</summary>
@@ -100,6 +101,10 @@ public enum BlockKind
 
     /// <summary>A roof on columns, seen from underneath: market halls. <see cref="Block.Style"/>: 0 metal, 1 rusted.</summary>
     Roof,
+
+    /// <summary>Painted machinery: transformers, truck cabs, vending machines, an excavator's tracks. <see cref="Block.Style"/>:
+    /// 0 utility green, 1 dark gray, 2 white, 3 red, 4 blue, 5 yellow.</summary>
+    Machine,
 }
 
 /// <summary>Which way a ramp climbs. A ramp is a wedge inside its bounding box.</summary>

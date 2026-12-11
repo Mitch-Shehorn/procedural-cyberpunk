@@ -33,7 +33,7 @@ public sealed partial class CityGenerator
     public const float PassageHeight = 3.6f;
 
     /// <summary>Paving styles.</summary>
-    private const byte ConcretePaving = 0, StonePaving = 1, TilePaving = 2, BrickPaving = 3;
+    private const byte ConcretePaving = 0, StonePaving = 1, TilePaving = 2, BrickPaving = 3, DirtPaving = 4, CourtPaving = 5;
 
     /// <summary>Monument styles (see <see cref="BlockKind.Monument"/>).</summary>
     private const byte Concrete = 0, Bronze = 1, Lacquer = 2, DarkRoof = 3;
@@ -45,7 +45,8 @@ public sealed partial class CityGenerator
 
     /// <summary>
     /// The place a lot becomes, or null: big places on slots laid out for them (<paramref name="large"/>), small
-    /// ones on lots left open. Falls back to a simpler place where the ground or the lot is wrong for the first choice.
+    /// ones on lots left open. Falls back to a simpler place where the ground or the lot is wrong for the first
+    /// choice. Its variant (which version of the kind) comes from a stream of its own.
     /// </summary>
     private PlaceSite? PlanPlace(LotCandidate lot, bool large)
     {
@@ -53,51 +54,111 @@ public sealed partial class CityGenerator
         var district = Districts.GetDistrict(c.X, c.Y);
         var rng = new Rng(Hash(lot.Id, Salt.Places));
         float roll = rng.NextFloat();
+        float variantRoll = new Rng(Hash(lot.Id, Salt.Places, 3)).NextFloat();
         var h = lot.Footprint.Shrink(BuildingInset).HalfExtents;
         var (low, high) = Terrain.RangeUnder(lot.Footprint);
         bool frontage = lot.Rank != BackLotRank;
 
-        PlaceSite? Site(PlaceKind kind) => kind switch
+        PlaceSite? Site(PlaceKind kind)
         {
-            PlaceKind.Plaza when h.X < 5f || h.Y < 5f => null,
-            PlaceKind.MarketHall when h.X < 8f || h.Y < 5f || high - low > 3f => null,
-            PlaceKind.ContainerYard when h.X < 13f || h.Y < 9f => null,
-            PlaceKind.Junkyard when h.X < 4.5f || h.Y < 4.5f => null,
-            PlaceKind.Shrine when h.X < 3f || h.Y < 4.6f => null,
-            PlaceKind.ConstructionSite => PlanConstructionSite(lot, district, rng, low, high, frontage),
-            _ => new PlaceSite(lot.Footprint, lot.Id, kind, lot.Front, frontage, low, high),
-        };
+            bool fits = kind switch
+            {
+                PlaceKind.Plaza => h.X >= 5f && h.Y >= 5f,
+                PlaceKind.MarketHall => h.X >= 8f && h.Y >= 5f && high - low <= 3f,
+                PlaceKind.ContainerYard => h.X >= 13f && h.Y >= 9f,
+                PlaceKind.Junkyard => h.X >= 4.5f && h.Y >= 4.5f,
+                PlaceKind.Shrine => h.X >= 3f && h.Y >= 4.6f,
+                PlaceKind.SportsCage => h.X >= 6.5f && h.Y >= 6.5f,
+                PlaceKind.Gardens => h.X >= 4.5f && h.Y >= 5f,
+                PlaceKind.NightMarket => h.X >= 3.8f && h.Y >= 6f,
+                PlaceKind.Substation => h.X >= 7f && h.Y >= 7.5f,
+                PlaceKind.TruckDepot => h.X >= 12f && h.Y >= 7f,
+                PlaceKind.Camp => h.X >= 4f && h.Y >= 4f,
+                _ => true,
+            };
+            if (!fits) return null;
+            if (kind == PlaceKind.ConstructionSite) return PlanConstructionSite(lot, district, rng, variantRoll, low, high, frontage);
+            return new PlaceSite(lot.Footprint, lot.Id, kind, lot.Front, frontage, low, high, Variant: VariantOf(kind, district, variantRoll, h));
+        }
 
         if (large)
         {
             return district switch
             {
                 DistrictType.CorpCore => roll < 0.6f ? Site(PlaceKind.Plaza) : Site(PlaceKind.ConstructionSite) ?? Site(PlaceKind.Plaza),
-                DistrictType.Residential => roll < 0.55f ? Site(PlaceKind.ConstructionSite) ?? Site(PlaceKind.Plaza) : Site(PlaceKind.Plaza),
-                DistrictType.Market => roll < 0.85f ? Site(PlaceKind.MarketHall) ?? Site(PlaceKind.Plaza) : Site(PlaceKind.Plaza),
-                DistrictType.Industrial => roll < 0.5f ? Site(PlaceKind.ContainerYard) ?? Site(PlaceKind.Junkyard)
-                    : roll < 0.78f ? Site(PlaceKind.Junkyard)
-                    : Site(PlaceKind.ConstructionSite) ?? Site(PlaceKind.Junkyard),
-                _ => roll < 0.7f ? Site(PlaceKind.Junkyard) : Site(PlaceKind.MarketHall) ?? Site(PlaceKind.Junkyard),
+                DistrictType.Residential => roll < 0.4f ? Site(PlaceKind.ConstructionSite) ?? Site(PlaceKind.Plaza)
+                    : roll < 0.6f ? Site(PlaceKind.Plaza)
+                    : roll < 0.8f ? Site(PlaceKind.SportsCage) ?? Site(PlaceKind.Plaza)
+                    : Site(PlaceKind.Gardens),
+                DistrictType.Market => roll < 0.6f ? Site(PlaceKind.MarketHall) ?? Site(PlaceKind.NightMarket)
+                    : roll < 0.88f ? Site(PlaceKind.NightMarket)
+                    : Site(PlaceKind.Plaza),
+                DistrictType.Industrial => roll < 0.35f ? Site(PlaceKind.ContainerYard) ?? Site(PlaceKind.TruckDepot) ?? Site(PlaceKind.Junkyard)
+                    : roll < 0.5f ? Site(PlaceKind.Junkyard)
+                    : roll < 0.7f ? Site(PlaceKind.TruckDepot) ?? Site(PlaceKind.Substation) ?? Site(PlaceKind.Junkyard)
+                    : roll < 0.85f ? Site(PlaceKind.Substation) ?? Site(PlaceKind.Junkyard)
+                    : Site(PlaceKind.ConstructionSite) ?? Site(PlaceKind.TruckDepot) ?? Site(PlaceKind.Junkyard),
+                _ => roll < 0.45f ? Site(PlaceKind.Junkyard)
+                    : roll < 0.75f ? Site(PlaceKind.Camp)
+                    : Site(PlaceKind.MarketHall) ?? Site(PlaceKind.Junkyard),
             };
         }
 
         return district switch
         {
             DistrictType.CorpCore => Site(PlaceKind.Plaza),
-            DistrictType.Residential => roll < 0.35f ? Site(PlaceKind.Shrine) : roll < 0.55f ? Site(PlaceKind.Plaza) : null,
-            DistrictType.Market => roll < 0.45f ? Site(PlaceKind.Shrine) : null,
-            DistrictType.Industrial => roll < 0.5f ? Site(PlaceKind.Junkyard) : null,
-            _ => roll < 0.35f ? Site(PlaceKind.Shrine) : roll < 0.6f ? Site(PlaceKind.Junkyard) : null,
+            DistrictType.Residential => roll < 0.3f ? Site(PlaceKind.Shrine)
+                : roll < 0.45f ? Site(PlaceKind.Plaza)
+                : roll < 0.6f ? Site(PlaceKind.Gardens)
+                : roll < 0.72f ? Site(PlaceKind.SportsCage)
+                : null,
+            DistrictType.Market => roll < 0.4f ? Site(PlaceKind.Shrine) : roll < 0.65f ? Site(PlaceKind.NightMarket) : null,
+            DistrictType.Industrial => roll < 0.25f ? Site(PlaceKind.Junkyard) : roll < 0.45f ? Site(PlaceKind.Substation) : roll < 0.6f ? Site(PlaceKind.TruckDepot) : null,
+            _ => roll < 0.3f ? Site(PlaceKind.Shrine) : roll < 0.5f ? Site(PlaceKind.Junkyard) : roll < 0.7f ? Site(PlaceKind.Camp) : null,
+        };
+    }
+
+    /// <summary>Plaza variants.</summary>
+    public const byte MonumentPlaza = 0, FountainPlaza = 1, GrovePlaza = 2, ScreenPlaza = 3;
+
+    /// <summary>Market hall variants: the roof.</summary>
+    public const byte PitchedRoof = 0, SawtoothRoof = 1, LanternRoof = 2;
+
+    /// <summary>Construction site variants: the stage.</summary>
+    public const byte FrameStage = 0, PitStage = 1;
+
+    /// <summary>Shrine variants.</summary>
+    public const byte GateShrine = 0, PagodaShrine = 1, StatueShrine = 2, ScrapShrine = 3;
+
+    /// <summary>Courtyard variants: what stands in it.</summary>
+    public const byte TreeCourtyard = 0, AltarCourtyard = 1, HoopCourtyard = 2, NoodleCourtyard = 3;
+
+    /// <summary>Which version of its kind a place is, from its own roll (0 for kinds with one version).</summary>
+    private static byte VariantOf(PlaceKind kind, DistrictType district, float roll, Vector2 h)
+    {
+        bool large = h.X >= 11f && h.Y >= 11f;
+        return kind switch
+        {
+            PlaceKind.Plaza when large && district == DistrictType.CorpCore =>
+                roll < 0.4f ? MonumentPlaza : roll < 0.6f ? FountainPlaza : roll < 0.75f ? GrovePlaza : ScreenPlaza,
+            PlaceKind.Plaza => roll < 0.45f ? MonumentPlaza : roll < 0.75f ? FountainPlaza : GrovePlaza,
+            PlaceKind.MarketHall => roll < 0.4f ? PitchedRoof : roll < 0.7f ? SawtoothRoof : LanternRoof,
+            PlaceKind.Shrine when district == DistrictType.Slag => roll < 0.6f ? ScrapShrine : roll < 0.8f ? GateShrine : StatueShrine,
+            PlaceKind.Shrine => roll < 0.45f ? GateShrine : roll < 0.75f ? PagodaShrine : StatueShrine,
+            PlaceKind.Courtyard when district == DistrictType.Market =>
+                roll < 0.25f ? TreeCourtyard : roll < 0.45f ? AltarCourtyard : roll < 0.65f ? HoopCourtyard : NoodleCourtyard,
+            PlaceKind.Courtyard => roll < 0.35f ? TreeCourtyard : roll < 0.6f ? AltarCourtyard : roll < 0.9f ? HoopCourtyard : NoodleCourtyard,
+            _ => 0,
         };
     }
 
     /// <summary>
-    /// A concrete frame going up: its base (the ground floor slab, set back from the hoardings, with room
-    /// for the crane behind it), its floor height and how many floors are up. Null on ground too steep
-    /// for a level slab with steps up to it from the street.
+    /// A construction site: a concrete frame going up (its base: the ground floor slab, set back from the
+    /// hoardings with room for the crane behind it; its floor height and how many floors are up), or, at an
+    /// earlier stage, a pit dug for the foundations (its hole and floor). Null on ground too steep for a
+    /// level slab with steps up to it from the street.
     /// </summary>
-    private PlaceSite? PlanConstructionSite(LotCandidate lot, DistrictType district, Rng rng, float low, float high, bool frontage)
+    private PlaceSite? PlanConstructionSite(LotCandidate lot, DistrictType district, Rng rng, float variantRoll, float low, float high, bool frontage)
     {
         var frame = Facing(lot.Footprint.Shrink(BuildingInset), lot.Front);
         var h = frame.HalfExtents;
@@ -106,6 +167,13 @@ public sealed partial class CityGenerator
         var frameBase = SkeletonBase(frame);
         var (baseLow, baseHigh) = Terrain.RangeUnder(frameBase);
         if (baseHigh - baseLow > 3f) return null;
+
+        if (variantRoll < 0.3f)
+        {
+            float depth = 3.5f + variantRoll * 5f; // 3.5 to 5 m
+            return new PlaceSite(lot.Footprint, lot.Id, PlaceKind.ConstructionSite, lot.Front, frontage, low, high,
+                Floor: baseLow - depth, Variant: PitStage, Hole: frameBase);
+        }
 
         float floor = baseHigh + 0.3f;
         var (stepsLow, _) = Terrain.RangeUnder(Local(frame, -1.6f, 1.6f, h.Y - 3.5f, h.Y - 0.4f));
@@ -122,7 +190,8 @@ public sealed partial class CityGenerator
         levels = Math.Min(levels, (int)((Config.BandTop(Config.MaxBand) - 24f - floor) / PlaceSite.LevelHeight));
         if (levels < 2) return null;
 
-        return new PlaceSite(lot.Footprint, lot.Id, PlaceKind.ConstructionSite, lot.Front, frontage, low, high, frameBase, floor, levels);
+        return new PlaceSite(lot.Footprint, lot.Id, PlaceKind.ConstructionSite, lot.Front, frontage, low, high, frameBase, floor, levels,
+            Variant: FrameStage);
     }
 
     /// <summary>The ground floor slab of a construction site: 2 m in from the sides, 3.5 m from the front, 4.5 m from the back (at least 8 m deep: room for the stairs).</summary>
@@ -161,8 +230,10 @@ public sealed partial class CityGenerator
         var (low, high) = Terrain.RangeUnder(lot.Footprint);
         var frame = Facing(lot.Footprint.Shrink(BuildingInset), lot.Front);
         float x = frame.ToLocal(front.Footprint.Center).X;
+        var c = lot.Footprint.Center;
+        byte variant = VariantOf(PlaceKind.Courtyard, Districts.GetDistrict(c.X, c.Y), new Rng(Hash(lot.Id, Salt.Places, 3)).NextFloat(), frame.HalfExtents);
         return new PlaceSite(lot.Footprint, lot.Id, PlaceKind.Courtyard, lot.Front, false, low, high,
-            Entry: frame.ToWorld(new Vector2(x, frame.HalfExtents.Y)));
+            Entry: frame.ToWorld(new Vector2(x, frame.HalfExtents.Y)), Variant: variant);
     }
 
     /// <summary>Like <see cref="Local"/>, whichever way round the bounds are given.</summary>
@@ -241,13 +312,20 @@ public sealed partial class CityGenerator
         var district = Districts.GetDistrict(p.Lot.Center.X, p.Lot.Center.Y);
         switch (p.Kind)
         {
-            case PlaceKind.Plaza: AddPlaza(blocks, frame, rng, district); break;
-            case PlaceKind.MarketHall: AddMarketHall(blocks, frame, rng); break;
+            case PlaceKind.Plaza: AddPlaza(blocks, frame, rng, district, p.Variant); break;
+            case PlaceKind.MarketHall: AddMarketHall(blocks, frame, rng, p.Variant, district); break;
             case PlaceKind.Junkyard: AddJunkyard(blocks, frame, p.Front, rng); break;
             case PlaceKind.ContainerYard: AddContainerYard(blocks, frame, p.Front, rng); break;
+            case PlaceKind.ConstructionSite when p.Variant == PitStage: AddConstructionPit(blocks, p, frame, rng); break;
             case PlaceKind.ConstructionSite: AddConstructionSite(blocks, p, frame, rng); break;
-            case PlaceKind.Shrine: AddShrine(blocks, frame, rng); break;
+            case PlaceKind.Shrine: AddShrine(blocks, frame, rng, p.Variant); break;
             case PlaceKind.Courtyard: AddCourtyard(blocks, p, frame, rng, district); break;
+            case PlaceKind.SportsCage: AddSportsCage(blocks, frame, p.Front, rng); break;
+            case PlaceKind.Gardens: AddGardens(blocks, frame, p.Front, rng); break;
+            case PlaceKind.NightMarket: AddNightMarket(blocks, frame, rng); break;
+            case PlaceKind.Substation: AddSubstation(blocks, frame, p.Front, rng); break;
+            case PlaceKind.TruckDepot: AddTruckDepot(blocks, frame, p.Front, rng); break;
+            case PlaceKind.Camp: AddCamp(blocks, frame, rng); break;
         }
     }
 
@@ -271,38 +349,64 @@ public sealed partial class CityGenerator
 
     // ---- plazas
 
-    /// <summary>A paved square: a monument, benches facing it, trees in planters at the corners, lamps along the edges.</summary>
-    private void AddPlaza(List<Block> blocks, Obb2 frame, Rng rng, DistrictType district)
+    /// <summary>
+    /// A paved square in one of four layouts: a monument with benches facing it, a dry fountain basin (water
+    /// comes later), a grove of trees in planters along a path, or (corporate plazas) a giant screen with rows
+    /// of benches facing it. Trees in planters at the corners, lamps along the edges, lit pylons at the way into
+    /// a corporate plaza.
+    /// </summary>
+    private void AddPlaza(List<Block> blocks, Obb2 frame, Rng rng, DistrictType district, byte variant)
     {
         var h = frame.HalfExtents;
         bool large = h.X >= 11f && h.Y >= 11f;
+        if (variant == ScreenPlaza && !large) variant = MonumentPlaza;
         Pave(blocks, frame, ConcretePaving);
 
-        var center = frame.ToWorld(new Vector2(0f, -h.Y * 0.15f));
-        float reach = AddMonument(blocks, center, frame.Yaw, rng, large);
-
-        // Benches on a ring around it, facing it.
         var seats = new List<Vector2>();
-        int benches = large ? 6 : 3;
-        float ring = reach + 2.4f;
-        float turn = rng.Range(0f, MathF.PI * 2f);
-        for (int k = 0; k < benches; k++)
+        var middle = new Vector2(0f, -h.Y * 0.15f);
+        float ring = 0f;
+        bool cornerTrees = true, backCorners = true;
+        switch (variant)
         {
-            float a = turn + k * MathF.PI * 2f / benches;
-            var local = new Vector2(0f, -h.Y * 0.15f) + new Vector2(MathF.Cos(a), MathF.Sin(a)) * ring;
-            if (MathF.Abs(local.X) > h.X - 1.4f || MathF.Abs(local.Y) > h.Y - 1.4f) continue;
-            AddBench(blocks, frame.ToWorld(local), frame.Yaw + a + MathF.PI * 0.5f);
-            seats.Add(local);
+            case GrovePlaza:
+                AddGrove(blocks, frame, rng, seats);
+                cornerTrees = false;
+                break;
+            case ScreenPlaza:
+                AddScreen(blocks, frame, rng, seats);
+                backCorners = false;
+                break;
+            default:
+            {
+                float reach = variant == FountainPlaza
+                    ? AddFountain(blocks, frame.ToWorld(middle), frame.Yaw, rng, large)
+                    : AddMonument(blocks, frame.ToWorld(middle), frame.Yaw, rng, large);
+
+                // Benches on a ring around it, facing it.
+                int benches = large ? 6 : 3;
+                ring = reach + 2.4f;
+                float turn = rng.Range(0f, MathF.PI * 2f);
+                for (int k = 0; k < benches; k++)
+                {
+                    float a = turn + k * MathF.PI * 2f / benches;
+                    var local = middle + new Vector2(MathF.Cos(a), MathF.Sin(a)) * ring;
+                    if (MathF.Abs(local.X) > h.X - 1.4f || MathF.Abs(local.Y) > h.Y - 1.4f) continue;
+                    AddBench(blocks, frame.ToWorld(local), frame.Yaw + a + MathF.PI * 0.5f);
+                    seats.Add(local);
+                }
+
+                break;
+            }
         }
 
         // Trees in planters at the corners, clear of the ring, their crowns (up to 2.75 m across the corners) inside the lot.
-        if (h.X >= 7f && h.Y >= 7f)
+        if (cornerTrees && h.X >= 7f && h.Y >= 7f)
         {
             foreach (float sx in new[] { -1f, 1f })
-            foreach (float sy in new[] { -1f, 1f })
+            foreach (float sy in backCorners ? new[] { -1f, 1f } : new[] { 1f })
             {
                 var local = new Vector2(sx * (h.X - 2.8f), sy * (h.Y - 2.8f));
-                if (Vector2.Distance(local, new Vector2(0f, -h.Y * 0.15f)) < ring + 3.2f) continue;
+                if (Vector2.Distance(local, middle) < ring + 3.2f || seats.Any(q => Vector2.Distance(q, local) < 2.4f)) continue;
                 AddPlanter(blocks, frame.ToWorld(local), 1.2f, frame.Yaw, rng);
             }
         }
@@ -313,9 +417,10 @@ public sealed partial class CityGenerator
         for (int i = 0; i < lamps; i++)
         {
             float x = lamps == 1 ? 0f : -run + run * 2f * i / (lamps - 1);
-            foreach (float y in new[] { -h.Y + 0.6f, h.Y - 0.6f })
+            foreach (float y in variant == ScreenPlaza ? new[] { h.Y - 0.6f } : new[] { -h.Y + 0.6f, h.Y - 0.6f })
             {
                 if (seats.Any(q => Vector2.Distance(q, new Vector2(x, y)) < 1.4f)) continue;
+                if (variant == GrovePlaza && MathF.Abs(x) > 1.6f) continue; // the grove lights itself: lamps only on its path
                 AddLamp(blocks, frame.ToWorld(new Vector2(x, y)), frame.Yaw, district == DistrictType.CorpCore ? ColdLight : WarmLight);
             }
         }
@@ -328,10 +433,85 @@ public sealed partial class CityGenerator
             {
                 var at = frame.ToWorld(new Vector2(sx * 4f, h.Y - 3f));
                 var plinth = new Obb2(at, new Vector2(0.6f), frame.Yaw);
+                if (seats.Any(q => Vector2.Distance(q, new Vector2(sx * 4f, h.Y - 3f)) < 1.8f)) continue;
                 float top = PavedTop(plinth) + 0.4f;
                 Stand(blocks, plinth, 0.4f, BlockKind.Monument, Concrete);
                 Add(blocks, new Obb2(at, new Vector2(0.3f), frame.Yaw), top, top + 6f, BlockKind.Sign, color);
             }
+        }
+    }
+
+    /// <summary>
+    /// A fountain basin (dry for now): a low square rim, a pedestal in the middle with a bowl and a spout on it.
+    /// Returns how far it reaches from its center.
+    /// </summary>
+    private float AddFountain(List<Block> blocks, Vector2 at, float yaw, Rng rng, bool large)
+    {
+        float r = large ? rng.Range(4f, 5.5f) : rng.Range(2.2f, 3f);
+        var basin = new Obb2(at, new Vector2(r), yaw);
+        var (low, high) = Terrain.RangeUnder(basin);
+        float bottom = low - 0.2f, rim = high + PavingLift + 0.6f;
+        const float Wall = 0.4f;
+        Add(blocks, Local(basin, -r, r, -r, -r + Wall), bottom, rim, BlockKind.Monument, Concrete);
+        Add(blocks, Local(basin, -r, r, r - Wall, r), bottom, rim, BlockKind.Monument, Concrete);
+        Add(blocks, Local(basin, -r, -r + Wall, -r + Wall, r - Wall), bottom, rim, BlockKind.Monument, Concrete);
+        Add(blocks, Local(basin, r - Wall, r, -r + Wall, r - Wall), bottom, rim, BlockKind.Monument, Concrete);
+
+        float floor = high + PavingLift;
+        float bowl = large ? 1.4f : 0.9f;
+        Add(blocks, Local(basin, -0.5f, 0.5f, -0.5f, 0.5f), bottom, floor + 1.3f, BlockKind.Monument, Bronze);
+        Add(blocks, Local(basin, -bowl, bowl, -bowl, bowl), floor + 1.3f, floor + 1.6f, BlockKind.Monument, Concrete);
+        Add(blocks, Local(basin, -0.2f, 0.2f, -0.2f, 0.2f), floor + 1.6f, floor + 2.4f, BlockKind.Monument, Bronze);
+        return r;
+    }
+
+    /// <summary>A grove: trees in planters on a grid, a path down the middle with benches along it facing in.</summary>
+    private void AddGrove(List<Block> blocks, Obb2 frame, Rng rng, List<Vector2> seats)
+    {
+        var h = frame.HalfExtents;
+        var rows = new List<float>();
+        for (float y = -h.Y + 2.8f; y <= h.Y - 2.8f; y += 5.5f) rows.Add(y);
+        for (float x = 2.75f; x <= h.X - 2.8f; x += 5.5f)
+        foreach (float sx in new[] { -1f, 1f })
+        foreach (float y in rows)
+        {
+            AddPlanter(blocks, frame.ToWorld(new Vector2(sx * x, y)), 1f, frame.Yaw, rng, 0.9f);
+        }
+
+        // Benches along the path, between the rows of trees.
+        for (int i = 0; i + 1 < rows.Count; i++)
+        {
+            float y = (rows[i] + rows[i + 1]) * 0.5f;
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                if (!rng.Chance(0.75f)) continue;
+                AddBench(blocks, frame.ToWorld(new Vector2(sx * 1.7f, y)), frame.Yaw + (sx > 0f ? MathF.PI * 0.5f : -MathF.PI * 0.5f));
+                seats.Add(new Vector2(sx * 1.7f, y));
+            }
+        }
+    }
+
+    /// <summary>A giant screen at the back on two posts under a beam, rows of benches facing it.</summary>
+    private void AddScreen(List<Block> blocks, Obb2 frame, Rng rng, List<Vector2> seats)
+    {
+        var h = frame.HalfExtents;
+        float w = MathF.Min(h.X - 4f, 9f), ys = -h.Y + 1.6f;
+        float g = PavedTop(Local(frame, -w - 1.2f, w + 1.2f, ys - 0.5f, ys + 0.5f));
+        foreach (float sx in new[] { -1f, 1f })
+        {
+            var post = Between(frame, sx * (w + 0.1f), sx * (w + 0.9f), ys - 0.4f, ys + 0.4f);
+            Add(blocks, post, Terrain.RangeUnder(post).Low - 0.2f, g + 10.5f, BlockKind.Monument, DarkRoof);
+        }
+
+        Add(blocks, Local(frame, -w - 1.2f, w + 1.2f, ys - 0.5f, ys + 0.5f), g + 10.5f, g + 11.3f, BlockKind.Monument, DarkRoof);
+        Add(blocks, Local(frame, -w, w, ys - 0.1f, ys + 0.1f), g + 3.5f, g + 10.5f, BlockKind.Sign, (byte)rng.Range(0, 6));
+
+        for (float y = ys + 6f; y <= h.Y - 5f; y += 2.6f)
+        for (float x = -w + 1f; x <= w - 1f; x += 2.4f)
+        {
+            if (MathF.Abs(x) < 1.3f) continue; // an aisle up the middle
+            AddBench(blocks, frame.ToWorld(new Vector2(x, y)), frame.Yaw + MathF.PI);
+            seats.Add(new Vector2(x, y));
         }
     }
 
@@ -462,30 +642,87 @@ public sealed partial class CityGenerator
 
     // ---- market halls
 
-    /// <summary>An open-sided hall: a pitched roof on columns, rows of stalls inside, light bars, a lit sign over the way in.</summary>
-    private void AddMarketHall(List<Block> blocks, Obb2 frame, Rng rng)
+    /// <summary>
+    /// An open-sided hall on columns, its roof pitched, sawtoothed (glazing in each step) or flat with a
+    /// raised lantern down the middle (glazed clerestories); rows of stalls inside, some rows tables and stools
+    /// instead; light bars hung over the aisles, a lit sign hung over the way in. In the Slag the roof is
+    /// rusted and tarps hang down the back.
+    /// </summary>
+    private void AddMarketHall(List<Block> blocks, Obb2 frame, Rng rng, byte variant, DistrictType district)
     {
         var h = frame.HalfExtents;
         Pave(blocks, frame, TilePaving);
+        byte metal = district == DistrictType.Slag ? (byte)1 : (byte)0;
 
         // The hall, and its roof overhanging it by 0.6 m.
         float x0 = -h.X + 1f, x1 = h.X - 1f, y0 = -h.Y + 1f, y1 = h.Y - 1.5f;
         var hall = Local(frame, x0, x1, y0, y1);
         float eave = Terrain.RangeUnder(hall).High + PavingLift + 5.5f;
         float ry0 = y0 - 0.6f, ry1 = y1 + 0.6f, ridgeY = (ry0 + ry1) * 0.5f;
-        float ridge = eave + MathF.Min((ry1 - ry0) * 0.2f, 5f);
+        float rx0 = x0 - 0.6f, rx1 = x1 + 0.6f;
         const float RoofThickness = 0.3f;
-        blocks.Add(Block.Draped(Local(frame, x0 - 0.6f, x1 + 0.6f, ry0, ridgeY), new Vector4(eave, eave, ridge, ridge), RoofThickness, BlockKind.Roof));
-        blocks.Add(Block.Draped(Local(frame, x0 - 0.6f, x1 + 0.6f, ridgeY, ry1), new Vector4(ridge, ridge, eave, eave), RoofThickness, BlockKind.Roof));
-        float Underside(float y) => eave + (ridge - eave) * (1f - MathF.Abs(y - ridgeY) / (ridgeY - ry0)) - RoofThickness;
+        Func<float, float> underside;
+        switch (variant)
+        {
+            case SawtoothRoof:
+            {
+                // Teeth rising toward the street, each step glazed.
+                int teeth = Math.Max(2, (int)MathF.Round((ry1 - ry0) / 5f));
+                float depth = (ry1 - ry0) / teeth, rise = 1.8f;
+                for (int j = 0; j < teeth; j++)
+                {
+                    float ya = ry0 + j * depth, yb = ya + depth;
+                    blocks.Add(Block.Draped(Local(frame, rx0, rx1, ya, yb), new Vector4(eave, eave, eave + rise, eave + rise), RoofThickness, BlockKind.Roof)
+                        with { Style = metal });
+                    Add(blocks, Local(frame, rx0 + 0.1f, rx1 - 0.1f, yb - 0.04f, yb), eave, eave + rise - RoofThickness, BlockKind.Machine, 1);
+                }
 
-        // Columns along the front and back, down the sides of a deep hall, and under the ridge of a very deep one.
+                underside = y =>
+                {
+                    int j = Math.Clamp((int)((y - ry0) / depth), 0, teeth - 1);
+                    return eave + rise * ((y - ry0 - j * depth) / depth) - RoofThickness;
+                };
+                break;
+            }
+            case LanternRoof:
+            {
+                // A flat roof either side of a raised lantern on posts, its sides glazed.
+                const float Gap = 2.5f, Lift = 1.5f;
+                Add(blocks, Local(frame, rx0, rx1, ry0, ridgeY - Gap), eave - RoofThickness, eave, BlockKind.Roof, metal);
+                Add(blocks, Local(frame, rx0, rx1, ridgeY + Gap, ry1), eave - RoofThickness, eave, BlockKind.Roof, metal);
+                Add(blocks, Local(frame, rx0, rx1, ridgeY - Gap - 0.5f, ridgeY + Gap + 0.5f), eave + Lift, eave + Lift + RoofThickness, BlockKind.Roof, metal);
+                foreach (float sy in new[] { -1f, 1f })
+                {
+                    float py = ridgeY + sy * (Gap + 0.25f);
+                    for (float x = rx0 + 0.5f; x <= rx1 - 0.5f; x += 4f)
+                    {
+                        Add(blocks, Local(frame, x - 0.1f, x + 0.1f, py - 0.1f, py + 0.1f), eave, eave + Lift, BlockKind.Column);
+                    }
+
+                    float gy = ridgeY + sy * (Gap + 0.12f);
+                    Add(blocks, Local(frame, rx0 + 0.6f, rx1 - 0.6f, gy - 0.02f, gy + 0.02f), eave, eave + Lift, BlockKind.Machine, 1);
+                }
+
+                underside = y => MathF.Abs(y - ridgeY) < Gap ? eave + Lift : eave - RoofThickness;
+                break;
+            }
+            default:
+            {
+                float ridge = eave + MathF.Min((ry1 - ry0) * 0.2f, 5f);
+                blocks.Add(Block.Draped(Local(frame, rx0, rx1, ry0, ridgeY), new Vector4(eave, eave, ridge, ridge), RoofThickness, BlockKind.Roof) with { Style = metal });
+                blocks.Add(Block.Draped(Local(frame, rx0, rx1, ridgeY, ry1), new Vector4(ridge, ridge, eave, eave), RoofThickness, BlockKind.Roof) with { Style = metal });
+                underside = y => eave + (ridge - eave) * (1f - MathF.Abs(y - ridgeY) / (ridgeY - ry0)) - RoofThickness;
+                break;
+            }
+        }
+
+        // Columns along the front and back, down the sides of a deep hall, and under the middle of a very deep one.
         var columns = new List<Obb2>();
         void Column(float x, float y)
         {
             var box = Local(frame, x - 0.22f, x + 0.22f, y - 0.22f, y + 0.22f);
             columns.Add(box);
-            Add(blocks, box, Terrain.RangeUnder(box).Low - 0.2f, Underside(y) + 0.1f, BlockKind.Column);
+            Add(blocks, box, Terrain.RangeUnder(box).Low - 0.2f, underside(y) + 0.1f, BlockKind.Column);
         }
 
         int across = Math.Max(2, (int)MathF.Round((x1 - x0) / 6f) + 1);
@@ -507,7 +744,7 @@ public sealed partial class CityGenerator
             }
         }
 
-        if (y1 - y0 > 16f)
+        if (y1 - y0 > 16f && variant != LanternRoof)
         {
             for (float x = x0 + 8f; x < x1 - 4f; x += 8f)
             {
@@ -515,54 +752,67 @@ public sealed partial class CityGenerator
             }
         }
 
-        // Rows of stalls with aisles between: one row backing onto the back, then pairs back to back,
-        // a clear aisle across the middle and room to come in at the front.
+        // Rows of stalls with aisles between: one row backing onto the back, then pairs back to back
+        // (sometimes tables and stools instead), a clear aisle across the middle and room to come in at the front.
         float sx0 = x0 + 0.6f, sx1 = x1 - 0.6f;
         float limit = y1 - 3f;
         float y = y0 + 0.6f;
         var aisles = new List<float>();
-        void Row(float cy, float facing)
+        void Row(float cy, float facing, bool tables)
         {
             for (float x = sx0 + 1.3f; x + 1.3f <= sx1; x += 2.8f)
             {
                 if (MathF.Abs(x) < 3.1f) continue; // the aisle across the middle
                 var spot = Between(frame, x - 1.3f, x + 1.3f, cy - facing * 0.9f, cy + facing * 0.95f);
                 if (columns.Any(c => c.Overlaps(spot, 0f))) continue;
-                AddStall(blocks, frame, x, cy, facing, rng);
+                if (tables) AddTable(blocks, frame, x, cy, rng);
+                else AddStall(blocks, frame, x, cy, facing, rng);
             }
         }
 
-        Row(y + 0.9f, 1f);
+        Row(y + 0.9f, 1f, false);
         y += 1.8f;
         while (y + 2.6f + 3.7f <= limit)
         {
             aisles.Add(y + 1.3f);
             y += 2.6f;
-            Row(y + 0.9f, -1f);
-            Row(y + 2.8f, 1f);
+            bool tables = rng.Chance(0.25f);
+            Row(y + 0.9f, -1f, tables);
+            Row(y + 2.8f, 1f, tables);
             y += 3.7f;
         }
 
         aisles.Add((y + limit) * 0.5f);
 
-        // Light bars over the aisles, under the roof.
+        // Light bars over the aisles, hung from the roof on rods.
         byte light = rng.Chance(0.5f) ? WarmLight : ColdLight;
         foreach (float ay in aisles)
         {
             Add(blocks, Local(frame, x0 + 1f, x1 - 1f, ay - 0.08f, ay + 0.08f), eave - 0.92f, eave - 0.8f, BlockKind.Sign, light);
-            // Hung from the roof on rods.
             for (float x = x0 + 2f; x < x1 - 1.5f; x += 4f)
             {
-                Add(blocks, Local(frame, x - 0.03f, x + 0.03f, ay - 0.03f, ay + 0.03f), eave - 0.8f, Underside(ay) + 0.05f, BlockKind.Railing);
+                Add(blocks, Local(frame, x - 0.03f, x + 0.03f, ay - 0.03f, ay + 0.03f), eave - 0.8f, underside(ay) + 0.05f, BlockKind.Railing);
             }
         }
 
-        // The sign over the way in, under the front eave.
+        // The sign over the way in, hung under the front eave.
         float w = MathF.Min((x1 - x0) * 0.3f, 6f);
         Add(blocks, Local(frame, -w, w, y1 + 0.2f, y1 + 0.35f), eave - 1.7f, eave - 0.45f, BlockKind.Sign, (byte)rng.Range(0, 6));
         foreach (float x in new[] { -w * 0.7f, w * 0.7f })
         {
-            Add(blocks, Local(frame, x - 0.03f, x + 0.03f, y1 + 0.245f, y1 + 0.305f), eave - 0.45f, Underside(y1 + 0.275f) + 0.05f, BlockKind.Railing);
+            Add(blocks, Local(frame, x - 0.03f, x + 0.03f, y1 + 0.245f, y1 + 0.305f), eave - 0.45f, underside(y1 + 0.275f) + 0.05f, BlockKind.Railing);
+        }
+
+        // In the Slag, tarps hang down the back from the roof's edge, with gaps between.
+        if (district == DistrictType.Slag)
+        {
+            for (float x = rx0 + 0.3f; x < rx1 - 1.2f; x += rng.Range(2.4f, 3.6f))
+            {
+                if (!rng.Chance(0.7f)) continue;
+                float tw = rng.Range(1.2f, 2.4f);
+                Add(blocks, Local(frame, x, MathF.Min(x + tw, rx1 - 0.3f), ry0 + 0.05f, ry0 + 0.09f), eave - rng.Range(2.6f, 3.4f), underside(ry0 + 0.07f) - 0.02f,
+                    BlockKind.Awning, (byte)rng.Range(0, 6));
+            }
         }
     }
 
@@ -669,12 +919,38 @@ public sealed partial class CityGenerator
             break;
         }
 
-        // Wrecks and heaps in the middle.
+        // A bus or a truck body or two in a big yard.
+        for (int i = 0; large && i < 3; i++)
+        {
+            var bus = new Obb2(frame.ToWorld(new Vector2(rng.Range(-h.X, h.X), rng.Range(-h.Y, h.Y))), new Vector2(5.6f, 1.3f), rng.Range(0f, MathF.PI * 2f));
+            if (!Fits(bus, 0.6f)) continue;
+            taken.Add(bus);
+            float floor = Terrain.RangeUnder(bus).Low - 0.05f;
+            Add(blocks, bus, floor, floor + 2.9f, BlockKind.Wreck, (byte)rng.Range(0, 6));
+            Add(blocks, Local(bus, -5f, 5f, 1.3f, 1.34f), floor + 1.7f, floor + 2.4f, BlockKind.Machine, 1);
+            Add(blocks, Local(bus, -5f, 5f, -1.34f, -1.3f), floor + 1.7f, floor + 2.4f, BlockKind.Machine, 1);
+        }
+
+        // Wrecks, tire stacks and heaps in the middle.
         int tries = large ? 40 : 12;
         for (int i = 0; i < tries; i++)
         {
             var at = frame.ToWorld(new Vector2(rng.Range(-h.X, h.X), rng.Range(-h.Y, h.Y)));
-            if (rng.Chance(0.65f))
+            float pick = rng.NextFloat();
+            if (pick < 0.15f)
+            {
+                var stack = new Obb2(at, new Vector2(0.45f), rng.Range(0f, MathF.PI * 0.5f));
+                if (!Fits(stack, 0.4f)) continue;
+                taken.Add(stack);
+                float floor = Terrain.RangeUnder(stack).Low - 0.05f;
+                int tires = rng.Range(3, 9);
+                for (int k = 0; k < tires; k++)
+                {
+                    Add(blocks, new Obb2(at, new Vector2(0.37f), stack.Yaw), floor + k * 0.25f, floor + (k + 1) * 0.25f, BlockKind.Wreck, 5);
+                    Add(blocks, new Obb2(at, new Vector2(0.37f), stack.Yaw + MathF.PI / 4f), floor + k * 0.25f, floor + (k + 1) * 0.25f, BlockKind.Wreck, 5);
+                }
+            }
+            else if (pick < 0.7f)
             {
                 var car = new Obb2(at, new Vector2(2.1f, 0.9f), rng.Range(0f, MathF.PI * 2f));
                 if (!Fits(car, 0.6f)) continue;
@@ -794,10 +1070,14 @@ public sealed partial class CityGenerator
         }
 
         // A gantry crane over one row, its legs in the aisles either side.
+        float gantrySide = 0f;
+        bool gantryAtFront = false;
         if (rows.Count > firstGantryRow && h.X >= 13f)
         {
             int row = rng.Range(firstGantryRow, rows.Count);
             float side = rng.Chance(0.5f) ? 1f : -1f;
+            gantrySide = side;
+            gantryAtFront = row == rows.Count - 1;
             float xc = side * rng.Range(Lane + 3.9f, MathF.Max(Lane + 3.95f, h.X - 1f - 3.9f));
             float yBack = rows[row] - Aisle * 0.5f, yFront = rows[row] + rowDepth + Aisle * 0.5f, yMid = rows[row] + rowDepth * 0.5f;
             var span = Local(frame, xc - 3.7f, xc + 3.7f, yBack - 0.5f, yFront + 0.5f);
@@ -845,6 +1125,13 @@ public sealed partial class CityGenerator
         Add(blocks, office, officeFloor + Tier, officeFloor + 2f * Tier, BlockKind.Container, (byte)rng.Range(0, 6));
         var window = Local(frame, officeSide > 0f ? Lane + 1.2f : -Lane - 6.1f, officeSide > 0f ? Lane + 6.1f : -Lane - 1.2f, h.Y - 4.6f + Width + 0.02f, h.Y - 4.6f + Width + 0.08f);
         Add(blocks, window, officeFloor + Tier + 1.1f, officeFloor + Tier + 1.8f, BlockKind.Sign, WarmLight);
+
+        // A container truck waiting by the gate, across from the office (clear of a gantry over the front row).
+        float truckSide = -officeSide;
+        if (h.X >= Lane + 16.5f && !(gantryAtFront && gantrySide == truckSide) && rng.Chance(0.75f))
+        {
+            AddTruck(blocks, frame.ToWorld(new Vector2(truckSide * (Lane + 8f), h.Y - 6.2f)), frame.Yaw + truckSide * MathF.PI * 0.5f, rng);
+        }
     }
 
     // ---- construction sites
@@ -861,7 +1148,7 @@ public sealed partial class CityGenerator
     private void AddConstructionSite(List<Block> blocks, PlaceSite p, Obb2 frame, Rng rng)
     {
         var h = frame.HalfExtents;
-        AddFence(blocks, frame, p.Front, gate: 5f);
+        AddSiteFittings(blocks, frame, p.Front, rng);
         var sk = p.Base!.Value;
         var s = sk.HalfExtents;
 
@@ -920,8 +1207,13 @@ public sealed partial class CityGenerator
         }
 
         AddTowerCrane(blocks, frame, p, rng);
+    }
 
-        // The site office: two containers in a front corner. Lit advertising on the hoardings either side of the gate.
+    /// <summary>A building site's hoardings (with the gate), the site office (two containers in a front corner) and lit advertising on the hoardings either side of the gate.</summary>
+    private void AddSiteFittings(List<Block> blocks, Obb2 frame, Vector2 front, Rng rng)
+    {
+        var h = frame.HalfExtents;
+        AddFence(blocks, frame, front, gate: 5f);
         float side = rng.Chance(0.5f) ? 1f : -1f;
         var office = Local(frame, side > 0f ? h.X - 7.3f : -h.X + 1.2f, side > 0f ? h.X - 1.2f : -h.X + 7.3f, h.Y - 3.1f, h.Y - 0.66f);
         float officeFloor = Terrain.RangeUnder(office).Low - 0.05f;
@@ -934,6 +1226,47 @@ public sealed partial class CityGenerator
             var ad = Local(frame, sx > 0f ? 3f : -3f - panel, sx > 0f ? 3f + panel : -3f, h.Y - 0.04f, h.Y + 0.04f);
             float bottom = Terrain.RangeUnder(ad).High + 0.5f;
             Add(blocks, ad, bottom, bottom + 1.4f, BlockKind.Sign, (byte)rng.Range(0, 6));
+        }
+    }
+
+    /// <summary>
+    /// The pit dug for a building's foundations: walled round (no parapet on the street side), a dirt floor,
+    /// steep stairs down along the front wall, an excavator at work and heaps of spoil in the corners.
+    /// </summary>
+    private void AddConstructionPit(List<Block> blocks, PlaceSite p, Obb2 frame, Rng rng)
+    {
+        AddSiteFittings(blocks, frame, p.Front, rng);
+        var pit = p.Hole!.Value;
+        var s = pit.HalfExtents;
+        const float Wall = 0.3f;
+        AddRetainingWall(blocks, pit, Wall, p.Floor, p.Floor, open: p.Front);
+        Add(blocks, Local(pit, -s.X + Wall, s.X - Wall, -s.Y + Wall, s.Y - Wall), p.Floor - 0.5f, p.Floor, BlockKind.Paving, DirtPaving);
+
+        // Stairs along the front wall (the pit's +Y side faces the street), climbing toward +X to the ground at the top.
+        float sx0 = -s.X + Wall + 0.2f, front = s.Y - Wall;
+        float top = Terrain.RangeUnder(Local(pit, sx0, s.X - Wall, front - 0.1f, s.Y)).High + WallLip;
+        int steps = Math.Max(1, (int)MathF.Round((top - p.Floor) / StairRiser));
+        float run = MathF.Min(steps * StairTread, s.X * 2f - 2f * Wall - 1f);
+        var along = new Obb2(pit.Center, new Vector2(s.Y, s.X), pit.Yaw + MathF.PI * 0.5f); // local x = pit y, local z = -(pit x)
+        AddStairsIn(blocks, along, front - 1.2f, front, -(sx0 + run), -sx0, p.Floor, top, towardPositiveZ: false);
+
+        // The excavator, its arm reaching toward +X, clear of the stairs.
+        float ex = rng.Range(-s.X + 5f, MathF.Max(-s.X + 5.1f, s.X - 7.2f)), ey = MathF.Min(-s.Y * 0.2f, front - 3f);
+        float f = p.Floor;
+        Add(blocks, Local(pit, ex - 1.6f, ex + 1.6f, ey - 1.3f, ey - 0.7f), f - 0.05f, f + 0.8f, BlockKind.Machine, 1);
+        Add(blocks, Local(pit, ex - 1.6f, ex + 1.6f, ey + 0.7f, ey + 1.3f), f - 0.05f, f + 0.8f, BlockKind.Machine, 1);
+        Add(blocks, Local(pit, ex - 1.3f, ex + 1.3f, ey - 1.2f, ey + 1.2f), f + 0.8f, f + 2f, BlockKind.Crane, 0);
+        Add(blocks, Local(pit, ex - 1.2f, ex - 0.2f, ey + 0.2f, ey + 1.1f), f + 2f, f + 3.6f, BlockKind.Crane, 0);
+        Add(blocks, Local(pit, ex + 0.2f, ex + 3.2f, ey - 0.25f, ey + 0.25f), f + 2f, f + 2.6f, BlockKind.Crane, 0);
+        Add(blocks, Local(pit, ex + 3.2f, ex + 3.7f, ey - 0.25f, ey + 0.25f), f + 0.9f, f + 2.6f, BlockKind.Crane, 0);
+        Add(blocks, Local(pit, ex + 3f, ex + 3.9f, ey - 0.5f, ey + 0.5f), f + 0.1f, f + 0.9f, BlockKind.Machine, 1);
+
+        // Spoil heaps in the back corners.
+        foreach (float sx in new[] { -1f, 1f })
+        {
+            if (!rng.Chance(0.75f)) continue;
+            var heap = Local(pit, sx > 0f ? s.X - 3.2f : -s.X + 0.6f, sx > 0f ? s.X - 0.6f : -s.X + 3.2f, -s.Y + 0.6f, -s.Y + 2.6f);
+            Add(blocks, heap, f - 0.1f, f + rng.Range(1f, 2.2f), BlockKind.Rubble);
         }
     }
 
@@ -998,36 +1331,93 @@ public sealed partial class CityGenerator
 
     // ---- shrines
 
-    /// <summary>A small shrine: a red gate on the street, a paved path past stone lanterns and an incense burner, a shrine house on a platform, trees beside it.</summary>
-    private void AddShrine(List<Block> blocks, Obb2 frame, Rng rng)
+    /// <summary>
+    /// A small shrine on a paved path past stone lanterns and an incense burner: a red gate on the street
+    /// and, on a platform at the back, a shrine house, a three-tiered pagoda or a seated statue; trees beside
+    /// it. The Slag's are scrap: a shack under a rusted roof, candles on crates, lanterns strung across.
+    /// </summary>
+    private void AddShrine(List<Block> blocks, Obb2 frame, Rng rng, byte variant)
     {
         var h = frame.HalfExtents;
         Pave(blocks, Local(frame, -1.2f, 1.2f, -h.Y + 1f, h.Y), StonePaving);
+        float yc = -h.Y + 2.05f; // the platform's middle
 
-        // The gate.
-        float yg = h.Y - 1.4f;
-        float g = PavedTop(Local(frame, -2.5f, 2.5f, yg - 0.3f, yg + 0.3f));
-        foreach (float sx in new[] { -1f, 1f })
+        if (variant == ScrapShrine)
         {
-            var post = Local(frame, sx > 0f ? 1.4f : -1.8f, sx > 0f ? 1.8f : -1.4f, yg - 0.2f, yg + 0.2f);
-            Add(blocks, post, Terrain.RangeUnder(post).Low - 0.2f, g + 3.4f, BlockKind.Monument, Lacquer);
+            var shack = Local(frame, -1.5f, 1.5f, -h.Y + 0.6f, -h.Y + 2.8f);
+            var (sl, sh) = Terrain.RangeUnder(shack);
+            Add(blocks, shack, sl - 0.1f, sh + 2.3f, BlockKind.Shack, (byte)rng.Range(0, 6));
+            Add(blocks, Local(frame, -1.9f, 1.9f, -h.Y + 0.4f, -h.Y + 3.3f), sh + 2.3f, sh + 2.45f, BlockKind.Roof, 1);
+            foreach (float cx in new[] { -0.8f, 0.6f })
+            {
+                var crate = Local(frame, cx - 0.35f, cx + 0.35f, -h.Y + 3.1f, -h.Y + 3.7f);
+                var (cl, ch) = Terrain.RangeUnder(crate);
+                Add(blocks, crate, cl - 0.1f, ch + 0.5f, BlockKind.Stall, (byte)rng.Range(0, 6));
+                for (int k = 0; k < 3; k++)
+                {
+                    float x = cx + rng.Range(-0.25f, 0.25f), y = -h.Y + 3.4f + rng.Range(-0.2f, 0.2f);
+                    Add(blocks, Local(frame, x - 0.04f, x + 0.04f, y - 0.04f, y + 0.04f), ch + 0.5f, ch + 0.5f + rng.Range(0.1f, 0.22f), BlockKind.Sign, WarmLight);
+                }
+            }
+
+            AddLanternString(blocks, frame, h.Y - 1.2f, h.X - 0.3f, rng);
+            return;
         }
 
-        Add(blocks, Local(frame, -2.5f, 2.5f, yg - 0.28f, yg + 0.28f), g + 3.4f, g + 3.78f, BlockKind.Monument, Lacquer);
-        Add(blocks, Local(frame, -2f, 2f, yg - 0.12f, yg + 0.12f), g + 2.75f, g + 3f, BlockKind.Monument, Lacquer);
+        if (variant != StatueShrine || rng.Chance(0.5f))
+        {
+            // The gate.
+            float yg = h.Y - 1.4f;
+            float g = PavedTop(Local(frame, -2.5f, 2.5f, yg - 0.3f, yg + 0.3f));
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                var post = Local(frame, sx > 0f ? 1.4f : -1.8f, sx > 0f ? 1.8f : -1.4f, yg - 0.2f, yg + 0.2f);
+                Add(blocks, post, Terrain.RangeUnder(post).Low - 0.2f, g + 3.4f, BlockKind.Monument, Lacquer);
+            }
 
-        // The shrine house on its platform, offerings lit in front of it.
+            Add(blocks, Local(frame, -2.5f, 2.5f, yg - 0.28f, yg + 0.28f), g + 3.4f, g + 3.78f, BlockKind.Monument, Lacquer);
+            Add(blocks, Local(frame, -2f, 2f, yg - 0.12f, yg + 0.12f), g + 2.75f, g + 3f, BlockKind.Monument, Lacquer);
+        }
+
+        // The platform, and on it a house, a pagoda or a statue, offerings lit in front.
         var platform = Local(frame, -2f, 2f, -h.Y + 0.5f, -h.Y + 3.6f);
         var (low, high) = Terrain.RangeUnder(platform);
         float hp = high + 0.45f;
         Add(blocks, platform, low - 0.2f, hp, BlockKind.Monument, Concrete);
-        Add(blocks, Local(frame, -1.3f, 1.3f, -h.Y + 0.8f, -h.Y + 2.9f), hp, hp + 2.2f, BlockKind.Monument, Lacquer);
-        Add(blocks, Local(frame, -1.8f, 1.8f, -h.Y + 0.4f, -h.Y + 3.3f), hp + 2.2f, hp + 2.5f, BlockKind.Monument, DarkRoof);
-        Add(blocks, Local(frame, -1.5f, 1.5f, -h.Y + 1.2f, -h.Y + 2.5f), hp + 2.5f, hp + 2.9f, BlockKind.Monument, DarkRoof);
-        Add(blocks, Local(frame, -0.7f, 0.7f, -h.Y + 2.95f, -h.Y + 3.2f), hp, hp + 0.3f, BlockKind.Sign, WarmLight);
+        switch (variant)
+        {
+            case PagodaShrine:
+            {
+                float t = hp;
+                for (int k = 0; k < 3; k++)
+                {
+                    float b = 1.1f - k * 0.2f, r = 1.6f - k * 0.25f;
+                    Add(blocks, Local(frame, -b, b, yc - b, yc + b), t, t + 1.5f, BlockKind.Monument, Lacquer);
+                    Add(blocks, Local(frame, -r, r, yc - r, yc + r), t + 1.5f, t + 1.75f, BlockKind.Monument, DarkRoof);
+                    t += 1.75f;
+                }
+
+                Add(blocks, Local(frame, -0.08f, 0.08f, yc - 0.08f, yc + 0.08f), t, t + 1.2f, BlockKind.Monument, Bronze);
+                Add(blocks, Local(frame, -0.7f, 0.7f, -h.Y + 3.25f, -h.Y + 3.5f), hp, hp + 0.3f, BlockKind.Sign, WarmLight);
+                break;
+            }
+            case StatueShrine:
+                Add(blocks, Local(frame, -0.9f, 0.9f, yc - 0.7f, yc + 0.7f), hp, hp + 0.5f, BlockKind.Monument, Concrete);
+                Add(blocks, Local(frame, -0.85f, 0.85f, yc - 0.55f, yc + 0.45f), hp + 0.5f, hp + 1f, BlockKind.Monument, Bronze);
+                Add(blocks, Local(frame, -0.5f, 0.5f, yc - 0.45f, yc + 0.15f), hp + 1f, hp + 2f, BlockKind.Monument, Bronze);
+                Add(blocks, Local(frame, -0.25f, 0.25f, yc - 0.3f, yc), hp + 2f, hp + 2.45f, BlockKind.Monument, Bronze);
+                Add(blocks, Local(frame, -0.7f, 0.7f, yc + 0.8f, yc + 1f), hp, hp + 0.2f, BlockKind.Sign, WarmLight);
+                break;
+            default:
+                Add(blocks, Local(frame, -1.3f, 1.3f, -h.Y + 0.8f, -h.Y + 2.9f), hp, hp + 2.2f, BlockKind.Monument, Lacquer);
+                Add(blocks, Local(frame, -1.8f, 1.8f, -h.Y + 0.4f, -h.Y + 3.3f), hp + 2.2f, hp + 2.5f, BlockKind.Monument, DarkRoof);
+                Add(blocks, Local(frame, -1.5f, 1.5f, -h.Y + 1.2f, -h.Y + 2.5f), hp + 2.5f, hp + 2.9f, BlockKind.Monument, DarkRoof);
+                Add(blocks, Local(frame, -0.7f, 0.7f, -h.Y + 2.95f, -h.Y + 3.2f), hp, hp + 0.3f, BlockKind.Sign, WarmLight);
+                break;
+        }
 
         // Stone lanterns either side of the path, an incense burner on it.
-        float yl = (-h.Y + 3.6f + yg) * 0.5f;
+        float yl = (-h.Y + 3.6f + h.Y - 1.4f) * 0.5f;
         foreach (float sx in new[] { -1.9f, 1.9f })
         {
             var post = Local(frame, sx - 0.18f, sx + 0.18f, yl - 0.18f, yl + 0.18f);
@@ -1037,8 +1427,7 @@ public sealed partial class CityGenerator
             Add(blocks, Local(frame, sx - 0.33f, sx + 0.33f, yl - 0.33f, yl + 0.33f), gl + 1.5f, gl + 1.62f, BlockKind.Monument, DarkRoof);
         }
 
-        var burner = Local(frame, -0.35f, 0.35f, -h.Y + 4.05f, -h.Y + 4.75f);
-        Stand(blocks, burner, 0.8f, BlockKind.Monument, Bronze);
+        Stand(blocks, Local(frame, -0.35f, 0.35f, -h.Y + 4.05f, -h.Y + 4.75f), 0.8f, BlockKind.Monument, Bronze);
 
         if (h.X >= 5.6f)
         {
@@ -1053,8 +1442,8 @@ public sealed partial class CityGenerator
 
     /// <summary>
     /// A yard behind the street, reached through the passage under the building in front: a tree in a
-    /// planter or a small altar at the back, benches along the sides, washing hung across on lines.
-    /// The way in from the passage stays clear.
+    /// planter, a small altar, a basketball hoop on a painted court or a noodle stand with stools; benches along
+    /// the sides, vending machines, washing or lanterns hung across. The way in from the passage stays clear.
     /// </summary>
     private void AddCourtyard(List<Block> blocks, PlaceSite p, Obb2 frame, Rng rng, DistrictType district)
     {
@@ -1064,40 +1453,90 @@ public sealed partial class CityGenerator
         if (MathF.Abs(cx - entry) < 3f) cx = entry; // too narrow to step aside: the feature stands at the back, in line
         float cy = MathF.Abs(cx - entry) < 3f ? -h.Y + 3f : -h.Y * 0.25f;
 
-        float roll = rng.NextFloat();
-        if (roll < 0.5f)
+        switch (p.Variant)
         {
-            Pave(blocks, Local(frame, cx - 2.2f, cx + 2.2f, cy - 2.2f, cy + 2.2f), BrickPaving);
-            AddPlanter(blocks, frame.ToWorld(new Vector2(cx, cy)), 1.2f, frame.Yaw, rng, 1.15f);
+            case AltarCourtyard:
+            {
+                // A small altar against the back.
+                float back = -h.Y + 0.9f;
+                var platform = Local(frame, cx - 1.2f, cx + 1.2f, back - 0.5f, back + 0.5f);
+                var (low, high) = Terrain.RangeUnder(platform);
+                float hp = high + 0.4f;
+                Add(blocks, platform, low - 0.2f, hp, BlockKind.Monument, Concrete);
+                Add(blocks, Local(frame, cx - 0.7f, cx + 0.7f, back - 0.35f, back + 0.15f), hp, hp + 1f, BlockKind.Monument, Lacquer);
+                Add(blocks, Local(frame, cx - 0.5f, cx + 0.5f, back + 0.2f, back + 0.4f), hp, hp + 0.25f, BlockKind.Sign, WarmLight);
+                Add(blocks, Local(frame, cx - 0.85f, cx + 0.85f, back - 0.45f, back + 0.3f), hp + 1f, hp + 1.18f, BlockKind.Monument, DarkRoof);
+                cy = back;
+                break;
+            }
+            case HoopCourtyard:
+            {
+                // A hoop against the back over a painted patch of court.
+                float courtTop = MathF.Min(-h.Y + 6.4f, h.Y - 1f);
+                Pave(blocks, Local(frame, cx - 3f, cx + 3f, -h.Y + 0.4f, courtTop), CourtPaving);
+                AddHoop(blocks, frame.ToWorld(new Vector2(cx, -h.Y + 0.5f)), frame.AxisZ);
+                cy = -h.Y + 1f;
+                break;
+            }
+            case NoodleCourtyard:
+            {
+                // A noodle stand at the back, stools in front of it, lanterns strung over.
+                cy = -h.Y + 2.2f;
+                AddStall(blocks, frame, cx, -h.Y + 1.6f, 1f, rng);
+                byte stools = (byte)rng.Range(0, 6);
+                foreach (float x in new[] { cx - 0.8f, cx, cx + 0.8f })
+                {
+                    var stool = Local(frame, x - 0.17f, x + 0.17f, -h.Y + 2.83f, -h.Y + 3.17f);
+                    var (low, high) = Terrain.RangeUnder(stool);
+                    Add(blocks, stool, low - 0.1f, high + PavingLift + 0.45f, BlockKind.Stall, stools);
+                }
+
+                AddLanternString(blocks, frame, -h.Y + 3.8f, h.X - 0.15f, rng);
+                break;
+            }
+            default:
+                Pave(blocks, Local(frame, cx - 2.2f, cx + 2.2f, cy - 2.2f, cy + 2.2f), BrickPaving);
+                AddPlanter(blocks, frame.ToWorld(new Vector2(cx, cy)), 1.2f, frame.Yaw, rng, 1.15f);
+                break;
         }
-        else
+
+        // Vending machines against the side away from the way in, faces lit.
+        float away = entry > 0f ? -1f : 1f;
+        bool machines = h.X >= 3.5f && h.Y >= 5.5f && rng.Chance(0.45f);
+        if (machines)
         {
-            // A small altar against the back.
-            float back = -h.Y + 0.9f;
-            var platform = Local(frame, cx - 1.2f, cx + 1.2f, back - 0.5f, back + 0.5f);
-            var (low, high) = Terrain.RangeUnder(platform);
-            float hp = high + 0.4f;
-            Add(blocks, platform, low - 0.2f, hp, BlockKind.Monument, Concrete);
-            Add(blocks, Local(frame, cx - 0.7f, cx + 0.7f, back - 0.35f, back + 0.15f), hp, hp + 1f, BlockKind.Monument, Lacquer);
-            Add(blocks, Local(frame, cx - 0.5f, cx + 0.5f, back + 0.2f, back + 0.4f), hp, hp + 0.25f, BlockKind.Sign, WarmLight);
-            Add(blocks, Local(frame, cx - 0.85f, cx + 0.85f, back - 0.45f, back + 0.3f), hp + 1f, hp + 1.18f, BlockKind.Monument, DarkRoof);
+            float yv = h.Y - 4.2f;
+            foreach (float dy in new[] { -0.47f, 0.47f })
+            {
+                var box = Between(frame, away * (h.X - 0.1f), away * (h.X - 0.9f), yv + dy - 0.45f, yv + dy + 0.45f);
+                var (low, high) = Terrain.RangeUnder(box);
+                Add(blocks, box, low - 0.1f, high + 1.9f, BlockKind.Machine, (byte)rng.Range(0, 6));
+                Add(blocks, Between(frame, away * (h.X - 0.92f), away * (h.X - 0.96f), yv + dy - 0.35f, yv + dy + 0.35f), high + 0.7f, high + 1.7f,
+                    BlockKind.Sign, (byte)rng.Range(0, 6));
+            }
         }
 
         // Benches along the sides, facing in.
         foreach (float sx in new[] { -1f, 1f })
         {
-            if (!rng.Chance(0.7f) || h.X < 3.5f) continue;
+            if (!rng.Chance(0.7f) || h.X < 3.5f || (machines && sx == away)) continue;
             float y = rng.Range(-h.Y + 3f, MathF.Max(-h.Y + 3.05f, h.Y - 3.5f));
             AddBench(blocks, frame.ToWorld(new Vector2(sx * (h.X - 0.6f), y)), frame.Yaw + (sx > 0f ? MathF.PI * 0.5f : -MathF.PI * 0.5f));
         }
 
-        // Washing lines across the yard, above head height.
+        // Washing lines (or lanterns) across the yard, above head height, clear of what stands in it.
         int lines = rng.Range(1, 4);
         for (int i = 0; i < lines; i++)
         {
             float y = rng.Range(-h.Y + 3.5f, MathF.Max(-h.Y + 3.55f, h.Y - 1.2f));
-            if (MathF.Abs(y - cy) < 3f) continue; // clear of the tree or the altar
+            if (MathF.Abs(y - cy) < 3f) continue;
             float reach = h.X - 0.15f;
+            if (rng.Chance(0.35f))
+            {
+                AddLanternString(blocks, frame, y, reach, rng);
+                continue;
+            }
+
             var strip = Local(frame, -reach, reach, y - 0.3f, y + 0.3f);
             var (low, high) = Terrain.RangeUnder(strip);
             float line = high + 2.62f;
@@ -1117,7 +1556,7 @@ public sealed partial class CityGenerator
         }
 
         // A market courtyard keeps a stall in a corner.
-        if (district == DistrictType.Market && h.X >= 4.5f && h.Y >= 5f)
+        if (district == DistrictType.Market && h.X >= 4.5f && h.Y >= 5f && p.Variant != NoodleCourtyard)
         {
             float sx = entry > 0f ? -h.X + 1.6f : h.X - 1.6f;
             AddStall(blocks, frame, sx, h.Y - 1.6f, -1f, rng);
