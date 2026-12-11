@@ -1380,6 +1380,51 @@ public static class DistrictTests
     }
 
     [Test]
+    public static void MediansBendWithoutGaps()
+    {
+        // Median strips end exactly at their joints, so the outside of every bend needs a bevel piece
+        // like the road's: a point just inside the outer edge, on the bend, is always on a median.
+        var gen = new CityGenerator(Config, 2026);
+        int bends = 0;
+        var area = new Rect2(-512f, -512f, 512f, 512f);
+        var ends = new List<Vector2>();
+        foreach (var roadClass in new[] { RoadClass.Local, RoadClass.Arterial })
+        foreach (var edge in gen.Roads.EdgesNear(area.Expand(64f), roadClass))
+        {
+            ends.Add(edge.Points[0]);
+            ends.Add(edge.Points[^1]);
+        }
+
+        foreach (var edge in gen.Roads.EdgesNear(area, RoadClass.Arterial))
+        {
+            for (int i = 1; i + 1 < edge.Points.Count; i++)
+            {
+                var p = edge.Points[i];
+                if (!area.Contains(p) || ends.Any(e => Vector2.Distance(e, p) < 24f)) continue;
+                var d1 = Vector2.Normalize(p - edge.Points[i - 1]);
+                var d2 = Vector2.Normalize(edge.Points[i + 1] - p);
+                float turn = d1.X * d2.Y - d1.Y * d2.X;
+                if (MathF.Abs(turn) < 0.004f) continue; // a gap under a millimeter: no bevel needed
+                var along = Vector2.Normalize(d1 + d2);
+                var left = new Vector2(-along.Y, along.X);
+                var probe = p + (turn > 0f ? -left : left) * 1.05f;
+                var chunk = ChunkCoord.FromWorld(p.X, 0f, p.Y, Config);
+                bool covered = false;
+                for (int dz = -1; dz <= 1 && !covered; dz++)
+                for (int dx = -1; dx <= 1 && !covered; dx++)
+                {
+                    covered = gen.PlanColumn(chunk.X + dx, chunk.Z + dz).Blocks.Any(b => b.Kind == BlockKind.Median && b.Footprint.Contains(probe));
+                }
+
+                bends++;
+                Assert.True(covered, $"the median bending at {p} leaves a gap at {probe}");
+            }
+        }
+
+        Assert.True(bends > 20, $"only {bends} bends checked");
+    }
+
+    [Test]
     public static void MediansBreakAtEveryJunction()
     {
         // A median never blocks a junction: it stops well short of every street's end (the crossing
@@ -1469,6 +1514,10 @@ public static class SurfaceTests
             a.Footprint.Shrink(0.01f).Overlaps(b.Footprint.Shrink(0.01f), 0f))
             return $"tops at y {a.TopAt(0):F2}, {a.Footprint.Center}";
 
+        // Paving's sides are the joints between its draped tiles, inside the slab, or an 8 cm lip at its edge:
+        // whatever stands in it may cross them. Its top is checked above.
+        if (a.Kind == BlockKind.Paving || b.Kind == BlockKind.Paving) return null;
+
         var ca = a.Footprint.Corners();
         var cb = b.Footprint.Corners();
         for (int i = 0; i < 4; i++)
@@ -1532,10 +1581,56 @@ public static class PlaceTests
         }
 
         Expect(DistrictType.CorpCore, PlaceKind.Plaza, PlaceKind.ConstructionSite);
-        Expect(DistrictType.Residential, PlaceKind.Plaza, PlaceKind.ConstructionSite, PlaceKind.Shrine, PlaceKind.Courtyard);
-        Expect(DistrictType.Market, PlaceKind.MarketHall, PlaceKind.Shrine, PlaceKind.Courtyard);
-        Expect(DistrictType.Industrial, PlaceKind.ContainerYard, PlaceKind.Junkyard);
-        Expect(DistrictType.Slag, PlaceKind.Junkyard, PlaceKind.Shrine, PlaceKind.Courtyard, PlaceKind.MarketHall);
+        Expect(DistrictType.Residential, PlaceKind.Plaza, PlaceKind.ConstructionSite, PlaceKind.Shrine, PlaceKind.Courtyard,
+            PlaceKind.SportsCage, PlaceKind.Gardens);
+        Expect(DistrictType.Market, PlaceKind.MarketHall, PlaceKind.Shrine, PlaceKind.Courtyard, PlaceKind.NightMarket);
+        Expect(DistrictType.Industrial, PlaceKind.ContainerYard, PlaceKind.Junkyard, PlaceKind.Substation, PlaceKind.TruckDepot);
+        Expect(DistrictType.Slag, PlaceKind.Junkyard, PlaceKind.Shrine, PlaceKind.Courtyard, PlaceKind.MarketHall, PlaceKind.Camp);
+    }
+
+    [Test]
+    public static void EveryVariantAppears()
+    {
+        // Each version of a place kind turns up somewhere.
+        var seen = new HashSet<(PlaceKind, byte)>();
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            foreach (var (_, p) in Places(new CityGenerator(Config, seed), 16)) seen.Add((p.Kind, p.Variant));
+        }
+
+        void Expect(PlaceKind kind, params byte[] variants)
+        {
+            foreach (byte v in variants) Assert.True(seen.Contains((kind, v)), $"no {kind} of variant {v}");
+        }
+
+        Expect(PlaceKind.Plaza, CityGenerator.MonumentPlaza, CityGenerator.FountainPlaza, CityGenerator.GrovePlaza, CityGenerator.ScreenPlaza);
+        Expect(PlaceKind.MarketHall, CityGenerator.PitchedRoof, CityGenerator.SawtoothRoof, CityGenerator.LanternRoof);
+        Expect(PlaceKind.ConstructionSite, CityGenerator.FrameStage, CityGenerator.PitStage);
+        Expect(PlaceKind.Shrine, CityGenerator.GateShrine, CityGenerator.PagodaShrine, CityGenerator.StatueShrine, CityGenerator.ScrapShrine);
+        Expect(PlaceKind.Courtyard, CityGenerator.TreeCourtyard, CityGenerator.AltarCourtyard, CityGenerator.HoopCourtyard, CityGenerator.NoodleCourtyard);
+    }
+
+    [Test]
+    public static void ConstructionPitsCanBeLeft()
+    {
+        // A pit's stairs run from its floor up to the ground beside the street side, which has no parapet.
+        int pits = 0;
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(Config, seed);
+            foreach (var (plan, p) in Places(gen, 16).Where(x => x.Place.Kind == PlaceKind.ConstructionSite && x.Place.Variant == CityGenerator.PitStage))
+            {
+                pits++;
+                var stairs = plan.Blocks.Where(b => b.Kind == BlockKind.EntranceStairs && p.Hole!.Value.Contains(b.Footprint.Center)).ToList();
+                Assert.True(stairs.Count == 1, $"pit at {p.Lot.Center}: {stairs.Count} flights");
+                var f = stairs[0];
+                Assert.True(MathF.Abs(f.Bounds.Min.Y - p.Floor) < 1e-3f, $"pit at {p.Lot.Center}: the stairs start {f.Bounds.Min.Y - p.Floor:F2} off the floor");
+                float ground = gen.Terrain.SurfaceAt(f.Footprint.Center + p.Front * 1f);
+                Assert.True(f.Bounds.Max.Y >= ground - 0.3f, $"pit at {p.Lot.Center}: the stairs stop {ground - f.Bounds.Max.Y:F2} short of the ground");
+            }
+        }
+
+        Assert.True(pits >= 2, $"only {pits} pits to check");
     }
 
     [Test]
@@ -1550,7 +1645,7 @@ public static class PlaceTests
             checkedPlaces++;
             var lot = p.Lot.Shrink(-0.01f);
             foreach (var b in plan.Blocks.Where(b => p.Lot.Shrink(0.3f).Contains(b.Footprint.Center) && b.Kind is BlockKind.Monument or BlockKind.Crane
-                         or BlockKind.Wreck or BlockKind.Stall or BlockKind.Skeleton or BlockKind.Paving))
+                         or BlockKind.Wreck or BlockKind.Stall or BlockKind.Skeleton or BlockKind.Paving or BlockKind.Machine or BlockKind.Roof or BlockKind.Tree))
             {
                 foreach (var corner in b.Footprint.Corners())
                 {
@@ -1612,7 +1707,7 @@ public static class PlaceTests
         foreach (ulong seed in new ulong[] { 1337, 2026 })
         {
             var gen = new CityGenerator(Config, seed);
-            foreach (var (plan, p) in Places(gen, 16).Where(x => x.Place.Kind == PlaceKind.ConstructionSite))
+            foreach (var (plan, p) in Places(gen, 16).Where(x => x.Place.Kind == PlaceKind.ConstructionSite && x.Place.Variant == CityGenerator.FrameStage))
             {
                 sites++;
                 var inside = plan.Blocks.Where(b => p.Lot.Contains(b.Footprint.Center)).ToList();
@@ -1653,5 +1748,86 @@ public static class PlaceTests
         }
 
         Assert.True(sites >= 4, $"only {sites} construction sites to check");
+    }
+}
+
+public static class UndersideTests
+{
+    /// <summary>
+    /// Kinds drawn without an underside (<see cref="BlockKinds.RestsOnGround"/>) must rest on something: the
+    /// ground, or another block under them. One hanging in the air shows a hole underneath (a crane's magnet
+    /// made as a wreck was the first). Surfaces laid on the ground by construction are left out.
+    /// </summary>
+    [Test]
+    public static void NothingRestingHangsInTheAir()
+    {
+        var problems = new List<string>();
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(WorldConfig.Default, seed);
+            for (int cz = -7; cz < 7; cz++)
+            for (int cx = -7; cx < 7; cx++)
+            {
+                var blocks = gen.PlanColumn(cx, cz).Blocks;
+                foreach (var b in blocks)
+                {
+                    if (!BlockKinds.RestsOnGround(b.Kind) || b.Kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane
+                            or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Paving or BlockKind.Median or BlockKind.Stairs)
+                    {
+                        continue;
+                    }
+
+                    float bottom = MathF.Min(MathF.Min(b.BottomAt(0), b.BottomAt(1)), MathF.Min(b.BottomAt(2), b.BottomAt(3)));
+                    var c = b.Footprint.Center;
+                    if (bottom <= gen.Terrain.SurfaceAt(c) + 0.05f) continue;
+
+                    bool held = blocks.Any(o => !o.Equals(b) && o.Footprint.Contains(c) && o.Bounds.Min.Y < bottom + 0.01f && o.Bounds.Max.Y >= bottom - 0.05f);
+                    if (!held && problems.Count < 10) problems.Add($"seed {seed}: a {b.Kind} at {c} hangs at {bottom:F2}, {bottom - gen.Terrain.SurfaceAt(c):F2} over the ground");
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+}
+
+public static class FloatingTests
+{
+    /// <summary>
+    /// Every block touches the ground or another block (within 10 cm): nothing hangs in the air on its own.
+    /// A passage light left under a shanty with no ceiling over it was the first case found.
+    /// </summary>
+    [Test]
+    public static void NothingFloats()
+    {
+        var problems = new List<string>();
+        var floating = new Dictionary<BlockKind, int>();
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(WorldConfig.Default, seed);
+            for (int cz = -6; cz < 6; cz++)
+            for (int cx = -6; cx < 6; cx++)
+            {
+                var around = new List<Block>();
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++) around.AddRange(gen.PlanColumn(cx + dx, cz + dz).Blocks);
+
+                foreach (var b in gen.PlanColumn(cx, cz).Blocks)
+                {
+                    if (b.Kind is BlockKind.Ground) continue;
+                    if (b.Bounds.Min.Y <= gen.Terrain.RangeUnder(b.Footprint).High + 0.1f) continue;
+                    var reach = b.Footprint.Shrink(-0.1f);
+                    bool touches = around.Any(o => !o.Equals(b) && o.Bounds.Min.Y <= b.Bounds.Max.Y + 0.1f && o.Bounds.Max.Y >= b.Bounds.Min.Y - 0.1f
+                        && reach.Overlaps(o.Footprint, 0f));
+                    if (!touches)
+                    {
+                        floating[b.Kind] = floating.GetValueOrDefault(b.Kind) + 1;
+                        if (problems.Count < 8) problems.Add($"seed {seed}: a {b.Kind} at {b.Footprint.Center} floats at {b.Bounds.Min.Y:F2}");
+                    }
+                }
+            }
+        }
+
+        Assert.True(problems.Count == 0, string.Join(", ", floating.Select(kv => $"{kv.Value} {kv.Key}")) + "\n" + string.Join("\n", problems));
     }
 }

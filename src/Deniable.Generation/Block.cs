@@ -77,7 +77,8 @@ public enum BlockKind
     /// <summary>A heap of rubble from a fallen building.</summary>
     Rubble,
 
-    /// <summary>Paving laid over the ground: plazas, market hall floors, shrine paths, passages.</summary>
+    /// <summary>Paving laid over the ground: plazas, market hall floors, shrine paths, passages. <see cref="Block.Style"/>:
+    /// 0 concrete, 1 stone, 2 tile, 3 brick, 4 dirt, 5 court.</summary>
     Paving,
 
     /// <summary>Monuments, plinths, benches and shrine woodwork. <see cref="Block.Style"/>: 0 concrete, 1 dark bronze, 2 red lacquer, 3 dark roof.</summary>
@@ -97,6 +98,13 @@ public enum BlockKind
 
     /// <summary>The raw concrete frame of a building going up: columns and floor slabs.</summary>
     Skeleton,
+
+    /// <summary>A roof on columns, seen from underneath: market halls. <see cref="Block.Style"/>: 0 metal, 1 rusted.</summary>
+    Roof,
+
+    /// <summary>Painted machinery: transformers, truck cabs, vending machines, an excavator's tracks. <see cref="Block.Style"/>:
+    /// 0 utility green, 1 dark gray, 2 white, 3 red, 4 blue, 5 yellow.</summary>
+    Machine,
 }
 
 /// <summary>Which way a ramp climbs. A ramp is a wedge inside its bounding box.</summary>
@@ -200,4 +208,18 @@ public readonly record struct Block(
             return new Obb2(new Vector2(center.X, center.Z), new Vector2(size.X, size.Z) * 0.5f, Yaw);
         }
     }
+}
+
+/// <summary>What the renderer needs to know about block kinds.</summary>
+public static class BlockKinds
+{
+    /// <summary>
+    /// Kinds that always rest on the ground, on paving or on other blocks, so their undersides are never
+    /// seen: the renderer gives them none, drawn or solid. A kind that can hang in the air or be seen from
+    /// below stays out of this list (<c>NothingRestingHangsInTheAir</c> checks).
+    /// </summary>
+    public static bool RestsOnGround(BlockKind kind) => kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk
+        or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Stairs or BlockKind.RetainingWall or BlockKind.Median
+        or BlockKind.Lane or BlockKind.Rubble or BlockKind.Fence or BlockKind.Column or BlockKind.Shed or BlockKind.Stack or BlockKind.Tank
+        or BlockKind.Paving or BlockKind.Wreck or BlockKind.Stall;
 }

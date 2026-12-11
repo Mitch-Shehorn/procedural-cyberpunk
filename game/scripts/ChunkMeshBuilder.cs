@@ -282,10 +282,7 @@ public static class ChunkMeshBuilder
     /// Kinds that always lie on the ground or on paving: their undersides can never be seen or
     /// touched, so they are neither drawn nor collided with (about a sixth of all triangles).
     /// </summary>
-    private static bool RestsOnGround(BlockKind kind) => kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk
-        or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Stairs or BlockKind.RetainingWall or BlockKind.Median
-        or BlockKind.Lane or BlockKind.Rubble or BlockKind.Fence or BlockKind.Column or BlockKind.Shed or BlockKind.Stack or BlockKind.Tank
-        or BlockKind.Paving or BlockKind.Wreck or BlockKind.Stall;
+    private static bool RestsOnGround(BlockKind kind) => BlockKinds.RestsOnGround(kind);
 
     /// <summary>The ground's one material: its colors come from its vertices (see <see cref="CoverColor"/>).</summary>
     private const byte GroundStyle = 255;
@@ -294,8 +291,10 @@ public static class ChunkMeshBuilder
     private static int Variants(BlockKind kind) => kind switch
     {
         BlockKind.Building => BuildingShades.Length,
-        BlockKind.Sign or BlockKind.Awning or BlockKind.Shack or BlockKind.Container or BlockKind.Wreck or BlockKind.Stall => 6,
-        BlockKind.Paving or BlockKind.Monument => 4,
+        BlockKind.Sign or BlockKind.Awning or BlockKind.Shack or BlockKind.Container or BlockKind.Wreck or BlockKind.Stall or BlockKind.Machine
+            or BlockKind.Paving => 6,
+        BlockKind.Monument => 4,
+        BlockKind.Roof => 2,
         BlockKind.Tree => 3,
         BlockKind.Crane => 2,
         _ => 1,
@@ -416,7 +415,13 @@ public static class ChunkMeshBuilder
 
     private static readonly Color[] PavingColors =
     {
-        new(0.44f, 0.44f, 0.46f), new(0.4f, 0.38f, 0.35f), new(0.38f, 0.36f, 0.38f), new(0.42f, 0.28f, 0.24f),
+        new(0.44f, 0.44f, 0.46f), new(0.4f, 0.38f, 0.35f), new(0.38f, 0.36f, 0.38f), new(0.42f, 0.28f, 0.24f), new(0.3f, 0.24f, 0.18f),
+        new(0.22f, 0.32f, 0.36f),
+    };
+
+    private static readonly Color[] MachineColors =
+    {
+        new(0.25f, 0.35f, 0.3f), new(0.2f, 0.2f, 0.22f), new(0.7f, 0.7f, 0.68f), new(0.55f, 0.15f, 0.12f), new(0.2f, 0.3f, 0.5f), new(0.8f, 0.62f, 0.12f),
     };
 
     private static readonly Color[] MonumentColors =
@@ -437,6 +442,8 @@ public static class ChunkMeshBuilder
         BlockKind.Tree => TreeColors[style % TreeColors.Length],
         BlockKind.Crane => CraneColors[style % CraneColors.Length],
         BlockKind.Skeleton => new Color(0.52f, 0.51f, 0.49f),
+        BlockKind.Machine => MachineColors[style % MachineColors.Length],
+        BlockKind.Roof => style == 0 ? new Color(0.3f, 0.32f, 0.34f) : new Color(0.36f, 0.24f, 0.18f),
         BlockKind.Sign => NeonColors[style % NeonColors.Length],
         BlockKind.Awning => AwningColors[style % AwningColors.Length],
         BlockKind.Shack => ShackColors[style % ShackColors.Length],

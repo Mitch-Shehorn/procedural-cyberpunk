@@ -86,7 +86,7 @@ public readonly record struct DistrictProfile
             StreetWidth = 13f, NodeJitter = 0.12f, EdgeDropChance = 0.2f, DiagonalChance = 0.04f, Curvature = 0.06f,
             LotWidthMin = 30f, LotWidthMax = 56f, LotDepthMin = 22f, LotDepthMax = 26f,
             GarageChance = 0.15f, ParkingLotChance = 0.15f, GarageLevelsMin = 2, GarageLevelsMax = 3,
-            PlaceChance = 0.15f, PlaceWidthMin = 40f, PlaceWidthMax = 56f, PlaceDepthMin = 30f, PlaceDepthMax = 38f,
+            PlaceChance = 0.2f, PlaceWidthMin = 40f, PlaceWidthMax = 56f, PlaceDepthMin = 30f, PlaceDepthMax = 38f,
         },
         DistrictType.CorpCore => new()
         {

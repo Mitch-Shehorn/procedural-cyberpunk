@@ -93,6 +93,18 @@ public enum PlaceKind
     Shrine,
     /// <summary>An open yard behind the street, reached through a passage under the building in front.</summary>
     Courtyard,
+    /// <summary>A fenced basketball court with floodlights.</summary>
+    SportsCage,
+    /// <summary>Community gardens: raised beds in rows, a shed, a water tank.</summary>
+    Gardens,
+    /// <summary>A night market: food stalls round tables and stools under strings of lights, a lit gate.</summary>
+    NightMarket,
+    /// <summary>A fenced power substation: transformers on pads under steel gantries, a control hut.</summary>
+    Substation,
+    /// <summary>A truck depot: trucks parked in a row, a fuel canopy over pumps, an office.</summary>
+    TruckDepot,
+    /// <summary>A camp in the Slag: tents, lean-to tarps, burning barrels.</summary>
+    Camp,
 }
 
 /// <summary>
@@ -101,9 +113,11 @@ public enum PlaceKind
 /// ground is left out under it); <see cref="Floor"/> and <see cref="Levels"/> describe a construction
 /// site's frame: floor k's top is <see cref="FloorTop"/>(k).
 /// </summary>
-/// <remarks><see cref="Entry"/>: for a courtyard, where the passage from the street comes in.</remarks>
+/// <remarks><see cref="Entry"/>: for a courtyard, where the passage from the street comes in. <see cref="Variant"/>: which
+/// version of its kind (see CityGenerator.Places.cs). <see cref="Hole"/>, if any, is dug out of the ground (a construction
+/// pit, its floor at <see cref="Floor"/>).</remarks>
 public readonly record struct PlaceSite(Obb2 Lot, ulong Id, PlaceKind Kind, Vector2 Front, bool Frontage, float Low, float High,
-    Obb2? Base = null, float Floor = 0f, int Levels = 0, Vector2 Entry = default)
+    Obb2? Base = null, float Floor = 0f, int Levels = 0, Vector2 Entry = default, byte Variant = 0, Obb2? Hole = null)
 {
     /// <summary>Height from one floor of a construction site's frame to the next.</summary>
     public const float LevelHeight = 4f;
