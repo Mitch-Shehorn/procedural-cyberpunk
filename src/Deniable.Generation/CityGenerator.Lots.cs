@@ -322,6 +322,7 @@ public sealed partial class CityGenerator
                 }
             }
 
+            if (free && UnderMegastructure(box)) free = false;
             block.Free[k] = free ? (sbyte)1 : (sbyte)-1;
         }
 
@@ -341,6 +342,20 @@ public sealed partial class CityGenerator
         var lots = new List<LotCandidate>();
         AddLots(lots, edge, side: 1);
         AddLots(lots, edge, side: -1);
+
+        // Megastructures keep their ground: lots reaching into it are never laid out (and a lot whose
+        // partner went that way stands alone).
+        int before = lots.Count;
+        lots.RemoveAll(l => UnderMegastructure(l.Footprint));
+        if (lots.Count < before)
+        {
+            var ids = new HashSet<ulong>(lots.Select(l => l.Id));
+            for (int i = 0; i < lots.Count; i++)
+            {
+                if (lots[i].Partner is { } link && !ids.Contains(link.Id)) lots[i] = lots[i] with { Partner = null };
+            }
+        }
+
         return _lotsByStreet.Set(edge.Id, lots);
     }
 

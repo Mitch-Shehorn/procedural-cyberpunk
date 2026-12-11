@@ -140,6 +140,8 @@ public sealed class ColumnPlan
     public required IReadOnlyList<BuildingMass> Buildings { get; init; }
     public required IReadOnlyList<ParkingSite> Parking { get; init; }
     public required IReadOnlyList<PlaceSite> Places { get; init; }
+    /// <summary>Megastructures whose region touches the column (their blocks the column owns are in <see cref="Blocks"/>).</summary>
+    public required IReadOnlyList<Megastructure> Megastructures { get; init; }
     public required IReadOnlyList<Entrance> Entrances { get; init; }
     public required IReadOnlyList<Block> Blocks { get; init; }
 

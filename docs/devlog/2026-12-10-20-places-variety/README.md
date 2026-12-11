@@ -61,4 +61,5 @@ district. Plus three things the play test found.
 **Cost:** about 1% more triangles than phase 2, the same chunk build time.
 
 **Next:** phase 3, landmarks: rare, big places you navigate by. Then phase 4, water: canals,
-and the dry fountains filled.
+and the dry fountains filled. (What came next was megastructures, starting with
+[hive blocks](../2026-12-10-21-hive-blocks/).)

@@ -11,7 +11,7 @@ See README.md for setup and docs/design.md for the design direction.
   `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
   `.Infrastructure.cs` (terrain, streets, highways), `.Lots.cs` (lot field, conflict rule,
   buildings), `.Buildings.cs` (building forms), `.Parking.cs` (surface lots, garages), `.Places.cs` and `.PlaceKinds.cs` (places to find), `.Walls.cs` (retaining walls),
-  `.Connectors.cs` (catwalks, stairs) and `Entrances.cs`; the ground mesh is `Ground.cs`.
+  `.Connectors.cs` (catwalks, stairs), `Entrances.cs` and `Megastructures.cs`; the ground mesh is `Ground.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
   collision; they hold no generation rules.
 - `tests/Deniable.Generation.Tests/`: a dependency-free test runner. Add a public
@@ -151,10 +151,28 @@ See README.md for setup and docs/design.md for the design direction.
   - Construction sites: a ground floor slab with steps up from the gate, floors every 4 m on columns,
     switchback stairs at one end (each slab holed and railed over the flight arriving from below;
     20 cm risers on 25 cm treads), column stubs on top, a tower crane behind, hoardings with lit ads.
-    The only buildings people can climb so far (`ConstructionSitesCanBeClimbed`).
+    With the hive blocks' stair towers, the only buildings people can climb so far (`ConstructionSitesCanBeClimbed`).
   - Paving lies 1 cm under the natural surface (`PavingLift`): over the ground, under every street layer.
   - Anything hung over a walkway is at least 2 m up (the player is 1.8 m tall); tree crowns start
     2.1 m over the ground and stay on their lot.
+- Megastructures (`Megastructures.cs`): structures bigger than a lot, planned per 256 m region
+  (`MegaRegionSize`) from the region alone on `Salt.Megastructures`, so every column asking gets the
+  same plan (`MegastructuresNear`, cached by region; their blocks cached by id). A column adds the
+  blocks centered in it (`AddMegastructures`); long blocks are built in pieces of at most 24 m so
+  each column owns the part over it. The first kind is the **hive block** (Residential, chance 0.6
+  per region whose middle is Residential): a slab 14 to 18 m deep and 110 to 180 m long, straight,
+  curved or bent, 12 to 22 floors of 4 m, on legs over the streets (underside at least
+  `HiveClearance`, 7.5 m, over the highest ground under each segment; legs only where clear of the
+  streets), floors stepping with the ground per segment. Galleries (1.6 m, railed) on both faces of
+  every floor, balcony fins on one; roof parapets, tanks, plant rooms, masts, a lit sign; billboards
+  and pipes on the gable ends. Bends get bevel pieces like the roads (none where the bend would
+  open less than a few centimeters). Where it fits clear of the streets, a separate stair tower
+  stands 5 m off one face (`AddStairCore`, shared with construction sites), joined by bridges every
+  third floor and at the roof (`IsBridgeLevel`), with steps up from the ground.
+  `Megastructure.Zones` (the slab, its galleries and an 8 m margin, per segment) are kept clear:
+  lots there are never laid out (`LotsAlong`; a lot whose partner went stands alone), site cells there
+  are not free (no undercity entrances) and catwalks do not cross them. `MegastructureTests` check
+  frequency, street clearance, nothing built underneath, and that every tower can be climbed.
 - Lots keep clear of every street's sidewalks, crossing streets included (`ClearOfRoads`:
   half width plus setback); a blocked lot first gets shallower, then narrower, keeping one end
   flush with its neighbor.
@@ -228,11 +246,14 @@ See README.md for setup and docs/design.md for the design direction.
 - Planned next for roads: arterial tunnels through steep hills (keep a gentle grade, bore
   through, portals at both ends); streets passing under buildings; later megastructures
   with roads through them. Catwalks could link to garage decks (they avoid garages now).
+- Megastructures, planned next: corporate ones littering Corp Core (where many missions take place):
+  an OCP-style stepped HQ, a truncated pyramid, a bundle of towers, blocks straddling a road; ruined
+  megablocks in the Slag. References are listed in docs/design.md.
 - Planned next: vertical access (stair towers, doors, shafts) together with the undercity;
   then highway interchanges with on-ramps.
 - Places are gray boxes too: dressing (props, real signs, lights) will replace them. Next phases:
   landmarks (rare, big, memorable places), then water (canals, fountains in the plazas).
-- Buildings are solid (garages and construction sites aside): catwalks and rooftops are only reachable in noclip. Next:
+- Buildings are solid (garages, construction sites and hive towers aside): most catwalks and rooftops are only reachable in noclip. Next:
   external stair towers and doors (vertical cores), then the validation pass.
 - Chunks are built on worker threads (`WorldStreamer`): each worker owns a `CityGenerator`
   (they are not thread-safe) and builds a whole column's wanted bands into plain mesh

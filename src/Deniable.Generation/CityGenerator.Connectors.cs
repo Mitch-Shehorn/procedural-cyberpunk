@@ -7,7 +7,8 @@ namespace Deniable.Generation;
 // Undercity entrances, also connectors, live in Entrances.cs.
 public sealed partial class CityGenerator
 {
-    private void AddCatwalks(List<Block> blocks, List<BuildingMass> buildings, List<ParkingSite> parking, List<PlaceSite> places)
+    private void AddCatwalks(List<Block> blocks, List<BuildingMass> buildings, List<ParkingSite> parking, List<PlaceSite> places,
+        List<Megastructure> megastructures)
     {
         const float minGap = 3f, maxGap = 14f, maxCenterDistance = 48f;
 
@@ -73,6 +74,12 @@ public sealed partial class CityGenerator
             foreach (var site in parking)
             {
                 if (site.Kind == ParkingKind.Garage && site.Footprint.IntersectsSegment(start, end, 1f)) return true;
+            }
+
+            foreach (var m in megastructures)
+            foreach (var zone in m.Zones)
+            {
+                if (zone.IntersectsSegment(start, end, 1f)) return true;
             }
 
             // Monuments, cranes and frames rise over places; courtyards and shrines stay low.

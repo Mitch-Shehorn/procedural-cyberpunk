@@ -1301,7 +1301,8 @@ public static class DistrictTests
             for (int cz = -6; cz <= 6; cz++)
             for (int cx = -6; cx <= 6; cx++)
             {
-                var blocks = gen.PlanColumn(cx, cz).Blocks;
+                var plan = gen.PlanColumn(cx, cz);
+                var blocks = plan.Blocks;
                 var paving = new List<Block>();
                 for (int dz = -1; dz <= 1; dz++)
                 for (int dx = -1; dx <= 1; dx++)
@@ -1309,7 +1310,9 @@ public static class DistrictTests
                     paving.AddRange(gen.PlanColumn(cx + dx, cz + dz).Blocks.Where(b => b.Kind is BlockKind.Road or BlockKind.Lane or BlockKind.Sidewalk));
                 }
 
-                foreach (var d in blocks.Where(b => Details.Contains(b.Kind)))
+                // (Megastructures span streets on purpose: HiveBlockTests hold them to their own clearance.)
+                foreach (var d in blocks.Where(b => Details.Contains(b.Kind)
+                    && !plan.Megastructures.Any(m => m.Zones.Any(z => z.Contains(b.Footprint.Center)))))
                 {
                     var footprint = d.Footprint.Shrink(0.1f);
                     foreach (var p in paving)
@@ -1768,7 +1771,12 @@ public static class UndersideTests
             for (int cz = -7; cz < 7; cz++)
             for (int cx = -7; cx < 7; cx++)
             {
+                // Owned geometry may hang over into neighbors: look for support there too.
                 var blocks = gen.PlanColumn(cx, cz).Blocks;
+                var around = new List<Block>();
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++) around.AddRange(gen.PlanColumn(cx + dx, cz + dz).Blocks);
+
                 foreach (var b in blocks)
                 {
                     if (!BlockKinds.RestsOnGround(b.Kind) || b.Kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane
@@ -1781,7 +1789,7 @@ public static class UndersideTests
                     var c = b.Footprint.Center;
                     if (bottom <= gen.Terrain.SurfaceAt(c) + 0.05f) continue;
 
-                    bool held = blocks.Any(o => !o.Equals(b) && o.Footprint.Contains(c) && o.Bounds.Min.Y < bottom + 0.01f && o.Bounds.Max.Y >= bottom - 0.05f);
+                    bool held = around.Any(o => !o.Equals(b) && o.Footprint.Contains(c) && o.Bounds.Min.Y < bottom + 0.01f && o.Bounds.Max.Y >= bottom - 0.05f);
                     if (!held && problems.Count < 10) problems.Add($"seed {seed}: a {b.Kind} at {c} hangs at {bottom:F2}, {bottom - gen.Terrain.SurfaceAt(c):F2} over the ground");
                 }
             }
