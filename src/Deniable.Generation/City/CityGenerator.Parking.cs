@@ -328,8 +328,4 @@ public sealed partial class CityGenerator
         if (x1 - x0 < 0.01f || z1 - z0 < 0.01f) return;
         blocks.Add(Block.FromFootprint(Local(frame, x0, x1, z0, z1), bottom, top, kind));
     }
-
-    /// <summary>A box in <paramref name="frame"/>'s local coordinates (x along it, z across), turned with it.</summary>
-    private static Obb2 Local(Obb2 frame, float x0, float x1, float z0, float z1) =>
-        new(frame.ToWorld(new Vector2((x0 + x1) * 0.5f, (z0 + z1) * 0.5f)), new Vector2((x1 - x0) * 0.5f, (z1 - z0) * 0.5f), frame.Yaw);
 }

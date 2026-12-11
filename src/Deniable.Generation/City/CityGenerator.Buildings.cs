@@ -125,9 +125,6 @@ public sealed partial class CityGenerator
         return Local(box, -h.X, h.X, f > 0f ? -h.Y : -h.Y + amount, f > 0f ? h.Y - amount : h.Y);
     }
 
-    /// <summary>+1 if the box's local +Y side faces <paramref name="front"/>, otherwise -1.</summary>
-    private static float FrontSign(Obb2 box, Vector2 front) => Vector2.Dot(box.AxisZ, front) >= 0f ? 1f : -1f;
-
     /// <summary>The stair core at one end of a slab on pilotis: its only solid ground floor.</summary>
     private static Obb2 PilotisCore(Obb2 footprint)
     {
@@ -189,9 +186,6 @@ public sealed partial class CityGenerator
                 break;
         }
     }
-
-    private static void Add(List<Block> blocks, Obb2 footprint, float bottom, float top, BlockKind kind, byte style = 0) =>
-        blocks.Add(Block.FromFootprint(footprint, bottom, top, kind) with { Style = style });
 
     /// <summary>A podium, a shaft stepping in once or twice, and a crown, sometimes with a mast or a billboard.</summary>
     private void AddSetbackTower(List<Block> blocks, BuildingMass b, Rng rng, byte shade)

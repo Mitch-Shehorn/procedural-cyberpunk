@@ -16,15 +16,6 @@ public sealed partial class CityGenerator
 
     private const float HighwayDeckThickness = 2f;
 
-    /// <summary>Largest side of one draped tile.</summary>
-    private const float MaxDrapedTile = 8f;
-
-    /// <summary>Draped tiles are split until their flat triangles stay this close to the surface everywhere...</summary>
-    private const float DrapeTolerance = 0.004f;
-
-    /// <summary>...or until they are this small.</summary>
-    private const float MinDrapedTile = 0.5f;
-
     /// <summary>
     /// The column's ground: the natural surface as a smooth mesh, with every parking lot and
     /// stairwell pit that reaches into the column cut out of it, and the cells under buildings left
@@ -274,70 +265,6 @@ public sealed partial class CityGenerator
         int k = junctions.FindIndex(j => j.Point == point);
         if (k < 0) junctions.Add((point, width, kind));
         else if (width > junctions[k].Width) junctions[k] = (point, width, kind);
-    }
-
-    /// <summary>
-    /// A slab draped over a height surface, split into tiles of at most <see cref="MaxDrapedTile"/>,
-    /// and smaller where the surface curves, until every tile's top (two flat triangles) stays
-    /// within <see cref="DrapeTolerance"/> of the surface. Overlapping paving (crossing streets,
-    /// junction pads, sidewalks under roads) is then always within a centimeter of the same
-    /// height, so the few centimeters between layers (road over sidewalk over ground) keep each
-    /// one hidden under the next.
-    /// </summary>
-    private static void AddDraped(List<Block> blocks, Obb2 footprint, Func<Vector2, float> ground, float lift, BlockKind kind,
-        float thickness = StreetSlabThickness)
-    {
-        var half = footprint.HalfExtents;
-        int nx = Math.Max(1, (int)MathF.Ceiling(half.X * 2f / MaxDrapedTile));
-        int nz = Math.Max(1, (int)MathF.Ceiling(half.Y * 2f / MaxDrapedTile));
-        var tileHalf = new Vector2(half.X / nx, half.Y / nz);
-
-        for (int z = 0; z < nz; z++)
-        for (int x = 0; x < nx; x++)
-        {
-            var local = new Vector2(-half.X + tileHalf.X * (2 * x + 1), -half.Y + tileHalf.Y * (2 * z + 1));
-            AddDrapedTile(blocks, new Obb2(footprint.ToWorld(local), tileHalf, footprint.Yaw), ground, lift, kind, thickness);
-        }
-    }
-
-    private static void AddDrapedTile(List<Block> blocks, Obb2 tile, Func<Vector2, float> ground, float lift, BlockKind kind,
-        float thickness)
-    {
-        var half = tile.HalfExtents;
-        var c = tile.Corners();
-        float h0 = ground(c[0]), h1 = ground(c[1]), h2 = ground(c[2]), h3 = ground(c[3]);
-        bool canSplitX = half.X * 2f >= MinDrapedTile * 2f, canSplitZ = half.Y * 2f >= MinDrapedTile * 2f;
-        if ((canSplitX || canSplitZ) && DrapeError(c, h0, h1, h2, h3, ground) > DrapeTolerance)
-        {
-            // Halve the long side (both, if the tile is about square).
-            bool splitX = canSplitX && half.X >= half.Y * 0.7f;
-            bool splitZ = canSplitZ && half.Y >= half.X * 0.7f;
-            int nx = splitX ? 2 : 1, nz = splitZ ? 2 : 1;
-            var subHalf = new Vector2(half.X / nx, half.Y / nz);
-            for (int z = 0; z < nz; z++)
-            for (int x = 0; x < nx; x++)
-            {
-                var local = new Vector2(-half.X + subHalf.X * (2 * x + 1), -half.Y + subHalf.Y * (2 * z + 1));
-                AddDrapedTile(blocks, new Obb2(tile.ToWorld(local), subHalf, tile.Yaw), ground, lift, kind, thickness);
-            }
-
-            return;
-        }
-
-        blocks.Add(Block.Draped(tile, new Vector4(h0 + lift, h1 + lift, h2 + lift, h3 + lift), thickness, kind));
-    }
-
-    /// <summary>
-    /// How far the tile's top, two flat triangles (0, 1, 2) and (0, 2, 3) through its corners,
-    /// strays from the surface: checked at the middle of each side and at the center.
-    /// </summary>
-    private static float DrapeError(Vector2[] c, float h0, float h1, float h2, float h3, Func<Vector2, float> ground)
-    {
-        float error = MathF.Abs(ground((c[0] + c[2]) * 0.5f) - (h0 + h2) * 0.5f);
-        error = MathF.Max(error, MathF.Abs(ground((c[0] + c[1]) * 0.5f) - (h0 + h1) * 0.5f));
-        error = MathF.Max(error, MathF.Abs(ground((c[1] + c[2]) * 0.5f) - (h1 + h2) * 0.5f));
-        error = MathF.Max(error, MathF.Abs(ground((c[2] + c[3]) * 0.5f) - (h2 + h3) * 0.5f));
-        return MathF.Max(error, MathF.Abs(ground((c[3] + c[0]) * 0.5f) - (h3 + h0) * 0.5f));
     }
 
     /// <summary>

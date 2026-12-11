@@ -221,6 +221,4 @@ public sealed partial class CityGenerator
             Ground = ground,
         };
     }
-
-    private static float Snap(float value, float step) => MathF.Round(value / step) * step;
 }
