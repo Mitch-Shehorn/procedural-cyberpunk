@@ -99,11 +99,17 @@ connections first, then cut into bands:
 2. **Massing:** lots line both sides of every street, facing it, with a second row
    behind the frontage that fills block interiors. Lots shrink to clear roads; where
    lots compete for ground, arterial frontage beats side streets, which beat back lots.
-   Each lot gets a building whose height comes from its district; on a slope it stands
-   on the highest ground under it, with its foundation exposed on the downhill side. Some
-   lots become parking: surface lots and walkable garages, level with the sidewalk at the
-   front, dug into the hill behind or raised on a foundation, inside concrete retaining
-   walls.
+   Each lot gets a building whose height and shape come from its district: setback
+   towers and ziggurats in Corp Core, slabs on pilotis and gallery blocks in Residential,
+   shophouses with awnings and neon in Market, sawtooth sheds in fenced yards in
+   Industrial, ruins and shanties in the Slag. On a slope a building stands on the highest
+   ground under it, with its foundation exposed on the downhill side. Some lots become
+   parking: surface lots and walkable garages, level with the sidewalk at the front, dug
+   into the hill behind or raised on a foundation, inside concrete retaining walls.
+   Others become places to find: plazas with monuments or fountains, market halls and
+   night markets, construction sites you can climb, container yards, junkyards, truck
+   depots, substations, sports cages, gardens, shrines, camps, and hidden courtyards
+   behind the street reached through passages under the buildings in front.
 3. **Connectors:** catwalks and skybridges between nearby buildings, and undercity
    entrances (sealed for now): concrete stairwell pits dug into open ground beside
    sidewalks, one at the best spot in each 160 m region

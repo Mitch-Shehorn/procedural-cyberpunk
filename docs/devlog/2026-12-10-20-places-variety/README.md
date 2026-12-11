@@ -59,3 +59,6 @@ district. Plus three things the play test found.
   it also found the market halls' light bars and signs hanging free under the roof, now on rods.
 
 **Cost:** about 1% more triangles than phase 2, the same chunk build time.
+
+**Next:** phase 3, landmarks: rare, big places you navigate by. Then phase 4, water: canals,
+and the dry fountains filled.
