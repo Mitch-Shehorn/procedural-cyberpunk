@@ -38,6 +38,7 @@ public sealed partial class CityGenerator
         Districts = new DistrictMap(config, worldSeed);
         Heightfield = new Heightfield(config, worldSeed);
         Roads = new RoadNetwork(config, worldSeed, Districts, Heightfield);
+        Roads.LocalBlocked = LandmarkBlocksStreet;
         Terrain = new TerrainMap(config, Heightfield, Roads);
         _groundCoverSeed = DeterministicHash.Hash(worldSeed, DeterministicHash.Salt.GroundCover);
     }

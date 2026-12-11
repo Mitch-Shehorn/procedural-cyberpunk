@@ -73,4 +73,4 @@ fail.
 triangles per column and the worst frame are unchanged.
 
 **Next:** walkable corporate structures (stairs up to podium roofs and terraces), and megastructures
-with roads running through them.
+with roads running through them. What came next was [landmarks](../2026-12-10-23-landmarks/).

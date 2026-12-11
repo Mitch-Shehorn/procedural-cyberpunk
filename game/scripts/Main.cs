@@ -73,6 +73,13 @@ public partial class Main : Node3D
 
         var world = new WorldStreamer { Name = "World", Generator = generator, Target = player };
         _session.AddChild(world);
+        _session.AddChild(new LandmarkLayer
+        {
+            Name = "Landmarks",
+            Generator = generator,
+            Target = player,
+            LoadedRadius = world.HorizontalRadius * WorldConfig.Default.ChunkSize,
+        });
 
         var hud = new CanvasLayer { Name = "Hud" };
         hud.AddChild(new DebugOverlay { Name = "DebugOverlay", Streamer = world, Player = player, SeedText = seedText });

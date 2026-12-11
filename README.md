@@ -115,7 +115,10 @@ connections first, then cut into bands:
    girders over the streets, with railed galleries on every floor and a separate stair tower
    bridged to them. Corp Core is littered with corporate ones on their own plazas: stepped
    headquarters, truncated pyramids, bundles of towers, and gateways bridging a street. The
-   Slag has ruined towers in a wood.
+   Slag has ruined towers in a wood. Rarer still, landmarks to navigate by take whole
+   superblocks (the local streets there are left out): broadcast towers, arenas, power
+   stations, a colossus, crashed skyliners. The game draws them from 1.5 km away as
+   silhouettes with their lights, past the loaded chunks and the fog.
 3. **Connectors:** catwalks and skybridges between nearby buildings, and undercity
    entrances (sealed for now): concrete stairwell pits dug into open ground beside
    sidewalks, one at the best spot in each 160 m region

@@ -25,6 +25,21 @@ public enum MegastructureKind
 
     /// <summary>The Slag: one or two broken towers, rubble and trees growing up around them.</summary>
     RuinedTowers,
+
+    /// <summary>A landmark: a broadcast tower some 300 m tall, its lit pod two thirds up, beacons on its mast.</summary>
+    BroadcastTower,
+
+    /// <summary>A landmark: an oval arena, its stands stepping down to the field, gates through them, floodlights.</summary>
+    Arena,
+
+    /// <summary>A landmark: a power station, cooling towers on legs, a striped chimney, a turbine hall.</summary>
+    PowerStation,
+
+    /// <summary>A landmark: a giant robed guardian on a stepped pedestal, its visor lit.</summary>
+    Colossus,
+
+    /// <summary>A landmark: a crashed skyliner broken in three across its ground, shacks built against it.</summary>
+    Skyliner,
 }
 
 /// <summary>
@@ -155,6 +170,7 @@ public sealed partial class CityGenerator
             found.AddRange(MegastructuresIn(r, s));
         }
 
+        found.AddRange(LandmarksNear(area));
         return found;
     }
 
@@ -175,41 +191,56 @@ public sealed partial class CityGenerator
     private List<Megastructure> MegastructuresIn(int r, int s)
     {
         if (_megaCache.TryGetValue((r, s), out var cached)) return cached;
-        var found = new List<Megastructure>();
-        if (PlanHive(r, s) is { } hive) found.Add(hive);
-        PlanCorporate(r, s, found);
-        PlanRuins(r, s, found);
-        return _megaCache.Set((r, s), found);
+        // Planned clear of the landmarks first (their ground is taken), then of each other.
+        var region = new Rect2(r * MegaRegionSize, s * MegaRegionSize, (r + 1) * MegaRegionSize, (s + 1) * MegaRegionSize);
+        var taken = LandmarksNear(region);
+        int landmarks = taken.Count;
+        if (PlanHive(r, s) is { } hive && !Clashes(hive, taken)) taken.Add(hive);
+        PlanCorporate(r, s, taken);
+        PlanRuins(r, s, taken);
+        return _megaCache.Set((r, s), taken.GetRange(landmarks, taken.Count - landmarks));
     }
 
     /// <summary>The blocks of a megastructure owned by a chunk: those whose footprint's center lies in it.</summary>
     private void AddMegastructures(List<Block> blocks, Rect2 chunk, List<Megastructure> megastructures)
     {
+        // (Only those whose ground comes near the chunk: everything a megastructure adds stays within its zones, and
+        // building one, a landmark above all, is the costly part.)
+        var near = chunk.Expand(16f);
         foreach (var m in megastructures)
         {
-            if (!_megaBlocks.TryGetValue(m.Id, out var all))
-            {
-                var built = new List<Block>();
-                switch (m.Kind)
-                {
-                    case MegastructureKind.HiveBlock: AddHiveBlock(built, m); break;
-                    case MegastructureKind.CorpTower: AddCorpTower(built, m); break;
-                    case MegastructureKind.CorpPyramid: AddCorpPyramid(built, m); break;
-                    case MegastructureKind.TowerBundle: AddTowerBundle(built, m); break;
-                    case MegastructureKind.Gateway: AddGateway(built, m); break;
-                    case MegastructureKind.RuinedTowers: AddRuinedTowers(built, m); break;
-                }
-
-                all = new List<Block>(built.Count);
-                foreach (var b in built) AddInPieces(all, b);
-                _megaBlocks.Set(m.Id, all);
-            }
-
-            foreach (var b in all)
+            if (!m.Zones.Any(z => z.Bounds().Overlaps(near))) continue;
+            foreach (var b in BuiltBlocks(m))
             {
                 if (chunk.Contains(b.Footprint.Center)) blocks.Add(b);
             }
         }
+    }
+
+    /// <summary>Every block of a megastructure, long ones in pieces, built once and cached by id.</summary>
+    private List<Block> BuiltBlocks(Megastructure m)
+    {
+        if (_megaBlocks.TryGetValue(m.Id, out var all)) return all;
+
+        var built = new List<Block>();
+        switch (m.Kind)
+        {
+            case MegastructureKind.HiveBlock: AddHiveBlock(built, m); break;
+            case MegastructureKind.CorpTower: AddCorpTower(built, m); break;
+            case MegastructureKind.CorpPyramid: AddCorpPyramid(built, m); break;
+            case MegastructureKind.TowerBundle: AddTowerBundle(built, m); break;
+            case MegastructureKind.Gateway: AddGateway(built, m); break;
+            case MegastructureKind.RuinedTowers: AddRuinedTowers(built, m); break;
+            case MegastructureKind.BroadcastTower: AddBroadcastTower(built, m); break;
+            case MegastructureKind.Arena: AddArena(built, m); break;
+            case MegastructureKind.PowerStation: AddPowerStation(built, m); break;
+            case MegastructureKind.Colossus: AddColossus(built, m); break;
+            case MegastructureKind.Skyliner: AddSkyliner(built, m); break;
+        }
+
+        all = new List<Block>(built.Count);
+        foreach (var b in built) AddInPieces(all, b);
+        return _megaBlocks.Set(m.Id, all);
     }
 
     /// <summary>Longest piece a megastructure block is built in: each column owns the pieces centered in it,
