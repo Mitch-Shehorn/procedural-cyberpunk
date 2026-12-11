@@ -53,4 +53,5 @@ small plazas, scrap yards) take lots that were left empty. Roughly: a shrine or 
 **Cost:** about 4% more triangles per chunk (5273 and 4878 on seeds 1337 and 2026, against 5067
 and 4735), the same time to build a new chunk.
 
-**Next:** phase 3, landmarks: rare, big places you navigate by.
+**Next:** phase 3, landmarks: rare, big places you navigate by. (A play test and a second
+pass for more variety came first: see [20](../2026-12-10-20-places-variety/).)
