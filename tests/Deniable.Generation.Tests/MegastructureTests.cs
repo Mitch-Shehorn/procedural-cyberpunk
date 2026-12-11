@@ -34,9 +34,17 @@ public static class MegastructureTests
 
     private static readonly ulong[] Seeds = { 1337, 2026, 7 };
 
-    /// <summary>Every megastructure planned within about a kilometer of the origin.</summary>
+    /// <summary>Every megastructure planned within about a kilometer of the origin, and the landmarks within three.</summary>
     private static List<Megastructure> All(CityGenerator gen) =>
-        gen.MegastructuresNear(new Rect2(-1024f, -1024f, 1024f, 1024f)).GroupBy(m => m.Id).Select(g => g.First()).ToList();
+        gen.MegastructuresNear(new Rect2(-1024f, -1024f, 1024f, 1024f))
+            .Concat(gen.LandmarksNear(new Rect2(-3072f, -3072f, 3072f, 3072f)))
+            .GroupBy(m => m.Id).Select(g => g.First()).ToList();
+
+    private static readonly MegastructureKind[] Landmarks =
+    {
+        MegastructureKind.BroadcastTower, MegastructureKind.Arena, MegastructureKind.PowerStation, MegastructureKind.Colossus,
+        MegastructureKind.Skyliner,
+    };
 
     private static readonly MegastructureKind[] Corporate =
         { MegastructureKind.CorpTower, MegastructureKind.CorpPyramid, MegastructureKind.TowerBundle, MegastructureKind.Gateway };
@@ -81,9 +89,42 @@ public static class MegastructureTests
     public static void EveryMegastructureKindAppears()
     {
         var seen = new HashSet<MegastructureKind>();
-        foreach (ulong seed in Seeds) seen.UnionWith(All(new CityGenerator(Config, seed)).Select(m => m.Kind));
+        foreach (ulong seed in Seeds)
+        {
+            // (Landmarks are rare: look for them farther out.)
+            var gen = new CityGenerator(Config, seed);
+            seen.UnionWith(All(gen).Select(m => m.Kind));
+            seen.UnionWith(gen.LandmarksNear(new Rect2(-4096f, -4096f, 4096f, 4096f)).Select(m => m.Kind));
+        }
+
         var missing = Enum.GetValues<MegastructureKind>().Where(k => !seen.Contains(k)).ToList();
         Assert.True(missing.Count == 0, $"never planned: {string.Join(", ", missing)}");
+    }
+
+    [Test]
+    public static void LandmarksKeepTheStreetsOut()
+    {
+        // A landmark's site is its own: the local streets that would cross it are left out, and it keeps clear of
+        // arterials and highways. A handful of landmarks per seed within 3 km.
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var landmarks = All(gen).Where(m => Landmarks.Contains(m.Kind)).ToList();
+            Assert.True(landmarks.Count >= 6, $"seed {seed}: only {landmarks.Count} landmarks within 3 km");
+        }
+
+        foreach (var (gen, seed, m) in Samples(2).Where(x => Landmarks.Contains(x.M.Kind)))
+        {
+            var (around, _) = BlocksOf(gen, m);
+            var streets = around.Where(b => b.Kind is BlockKind.Road or BlockKind.Lane or BlockKind.Sidewalk && m.Site.Contains(b.Footprint.Center)).ToList();
+            Assert.True(streets.Count == 0, $"seed {seed}: {streets.Count} pieces of street cross the {m.Kind} at {m.Site.Center}"
+                + (streets.Count > 0 ? $", one a {streets[0].Kind} at {streets[0].Footprint.Center}" : ""));
+            foreach (var e in gen.Roads.EdgesNear(m.Site.Bounds(), RoadClass.Highway))
+            foreach (var sg in e.Segments)
+            {
+                Assert.True(!m.Site.IntersectsSegment(sg.A, sg.B, e.Width * 0.5f), $"seed {seed}: a highway passes over the {m.Kind} at {m.Site.Center}");
+            }
+        }
     }
 
     [Test]

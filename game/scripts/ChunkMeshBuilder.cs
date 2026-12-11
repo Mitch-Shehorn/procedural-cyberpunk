@@ -387,6 +387,9 @@ public static class ChunkMeshBuilder
         _ => new Color(1f, 0f, 1f),
     };
 
+    /// <summary>A sign's color (its style picks one of the neon colors).</summary>
+    public static Color SignColor(byte style) => NeonColors[style % NeonColors.Length];
+
     private static readonly Color[] NeonColors =
     {
         new(1f, 0.2f, 0.6f), new(0.2f, 0.9f, 1f), new(1f, 0.75f, 0.2f), new(0.4f, 1f, 0.45f), new(0.75f, 0.35f, 1f), new(1f, 0.3f, 0.2f),

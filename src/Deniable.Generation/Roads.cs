@@ -122,6 +122,12 @@ public sealed class RoadNetwork
     private readonly BoundedCache<(RoadClass, int Dir, int I, int J), RoadEdge?> _edgeCache = new(MaxCachedEdges);
     private readonly BoundedCache<(int Dir, int I, int J), EdgePlan?> _localPlans = new(MaxCachedEdges);
 
+    /// <summary>
+    /// Whether a local street running straight from one lattice node to the other is left out (a landmark's ground).
+    /// Must not read local streets itself; it is asked while they are being planned.
+    /// </summary>
+    public Func<Vector2, Vector2, bool>? LocalBlocked { get; set; }
+
     public RoadNetwork(WorldConfig config, ulong seed, DistrictMap districts, Heightfield heightfield)
     {
         _config = config;
@@ -201,6 +207,9 @@ public sealed class RoadNetwork
 
         // Local streets that would run alongside an arterial are left out; the arterial serves that frontage.
         if (roadClass == RoadClass.Local && NearArterial(mid, width)) return null;
+
+        // So are those crossing a landmark's ground.
+        if (roadClass == RoadClass.Local && LocalBlocked?.Invoke(a, b) == true) return null;
 
         return new EdgePlan(id, from, to, a, b, district, width, bow);
     }

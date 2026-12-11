@@ -11,7 +11,7 @@ See README.md for setup and docs/design.md for the design direction.
   `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
   `.Infrastructure.cs` (terrain, streets, highways), `.Lots.cs` (lot field, conflict rule,
   buildings), `.Buildings.cs` (building forms), `.Parking.cs` (surface lots, garages), `.Places.cs` and `.PlaceKinds.cs` (places to find), `.Walls.cs` (retaining walls),
-  `.Connectors.cs` (catwalks, stairs), `Entrances.cs` and `Megastructures.cs` (with `.Corp.cs` and `.Ruins.cs`); the ground mesh is `Ground.cs`.
+  `.Connectors.cs` (catwalks, stairs), `Entrances.cs`, `Megastructures.cs` (with `.Corp.cs` and `.Ruins.cs`) and `Landmarks.cs` (with `.Kinds.cs`); the ground mesh is `Ground.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
   collision; they hold no generation rules.
 - `tests/Deniable.Generation.Tests/`: a dependency-free test runner. Add a public
@@ -200,6 +200,22 @@ See README.md for setup and docs/design.md for the design direction.
   - `MegastructureTests` also check a couple of every kind wherever they stand for shared faces, floating
     and hanging blocks, street clearance and steps up to raised plazas (the general tests cover only the
     ground round the origin), and that Corp Core has at least 8 per km².
+  - Landmarks (`Landmarks.cs`, `.Kinds.cs`, `Salt.Landmarks`): at most one per 768 m region
+    (`LandmarkRegionSize`, chance 0.85, kept inside it), returned by `LandmarksNear` and also by
+    `MegastructuresNear`, so lots, entrances, catwalks and other megastructures keep out of their ground
+    (megastructures are planned clear of them). The first try landing in a district with landmarks settles
+    the kind (`LandmarkKinds`); later tries stay within 150 m of it, in any district that suits the kind
+    (`LandmarkFits`). Each is squared to the nearest arterial (`ArterialHeadingNear`), centered in the room
+    between arterials and highways (`Room`), and must fit it with `StreetClaimMargin` to spare, mostly over
+    suitable ground, not too steep (`HeightRange`: the heightfield, since the terrain map reads streets).
+    Kinds: `BroadcastTower` (Corp Core, Residential), `Arena` (Residential, Market; walk in through its
+    gates), `PowerStation` (Industrial), `Colossus` (Market), `Skyliner` (Slag). **Superblocks:** local
+    streets whose straight node-to-node line passes within `StreetClaimMargin` of a landmark's site are
+    left out (`RoadNetwork.LocalBlocked`, asked while planning each local street). A landmark's plan
+    reads only districts, the heightfield, arterials and highways, never local streets, so there is no
+    cycle; keep it that way. `LandmarksKeepTheStreetsOut` checks no paving crosses a site.
+  - A column builds only the megastructures whose zones come within 16 m of it (`AddMegastructures`);
+    `MegastructureBlocks` hands out a megastructure's blocks (the game's landmark layer uses it).
 - Lots keep clear of every street's sidewalks, crossing streets included (`ClearOfRoads`:
   half width plus setback); a blocked lot first gets shallower, then narrower, keeping one end
   flush with its neighbor.
@@ -245,8 +261,13 @@ See README.md for setup and docs/design.md for the design direction.
 ## Game shell
 
 - `Main` shows `StartMenu` (seed text, `WorldSeeds.FromText`: letters and digits, case
-  ignored), then builds a session (player, streamer, HUD, `PauseMenu`, `Reporter`) and frees
-  it on the way back. `FindSpawnPoint` starts players on level ground, downtown if possible.
+  ignored), then builds a session (player, streamer, `LandmarkLayer`, HUD, `PauseMenu`, `Reporter`)
+  and frees it on the way back.
+- `LandmarkLayer` draws landmarks within 1.5 km past the loaded chunks: their big blocks as
+  unshaded, fog-free silhouettes (darker than the fog, shrunk up to 25 cm so they hide inside the
+  real chunks once loaded) and their high lights in their colors. Planning and building arrays run
+  on a background task with the layer's own `CityGenerator`; the main thread only makes meshes. A
+  landmark wholly inside the loaded radius is hidden. `FindSpawnPoint` starts players on level ground, downtown if possible.
 - The version comes from `application/config/version` in `project.godot` ("dev" locally);
   `.github/workflows/release.yml` stamps the tag there and exports the Windows zip with
   `docs/testing/READ ME FIRST.txt`. `tests.yml` also compiles the game scripts against the
@@ -277,8 +298,9 @@ See README.md for setup and docs/design.md for the design direction.
   running through megastructures, more kinds from the references in docs/design.md.
 - Planned next: vertical access (stair towers, doors, shafts) together with the undercity;
   then highway interchanges with on-ramps.
-- Places are gray boxes too: dressing (props, real signs, lights) will replace them. Next phases:
-  landmarks (rare, big, memorable places), then water (canals, fountains in the plazas).
+- Places are gray boxes too: dressing (props, real signs, lights) will replace them. Next phase:
+  water (canals, fountains in the plazas). Landmarks could become climbable (the tower's pod, the
+  arena's stands); local streets end at a landmark's superblock (no ring road round it yet).
 - Buildings are solid (garages, construction sites and hive towers aside): most catwalks and rooftops are only reachable in noclip. Next:
   external stair towers and doors (vertical cores), then the validation pass.
 - Chunks are built on worker threads (`WorldStreamer`): each worker owns a `CityGenerator`

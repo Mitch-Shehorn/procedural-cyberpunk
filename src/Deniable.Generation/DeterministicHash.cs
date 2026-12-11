@@ -58,5 +58,6 @@ public static class DeterministicHash
         public const long Megastructures = 21;
         public const long Corporate = 22;
         public const long Ruins = 23;
+        public const long Landmarks = 24;
     }
 }
