@@ -56,8 +56,6 @@ public partial class LandmarkLayer : Node3D
     /// <summary>What a background refresh found: every landmark in range, and those not shown yet, built.</summary>
     private sealed record Update(HashSet<ulong> Wanted, List<Built> Built);
 
-    public int ShownCount => _shown.Count;
-
     public override void _Process(double delta)
     {
         if (Target is null) return;

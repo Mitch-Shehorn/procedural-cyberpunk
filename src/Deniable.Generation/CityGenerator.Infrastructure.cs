@@ -67,7 +67,8 @@ public sealed partial class CityGenerator
     /// </summary>
     private GroundCover GroundCoverAt(float x, float z)
     {
-        float patch = Noise.Value(_groundCoverSeed, x / 23f, z / 23f) + 0.35f * Noise.Value(_groundCoverSeed ^ 0x9E37u, x / 7f, z / 7f);
+        float patch = Noise.Value(_groundCoverSeed, x / 23f, z / 23f, ref _coverPatchCell)
+                      + 0.35f * Noise.Value(_groundCoverSeed ^ 0x9E37u, x / 7f, z / 7f, ref _coverDetailCell);
         return Districts.GetDistrict(x, z) switch
         {
             DistrictType.CorpCore => GroundCover.Concrete,

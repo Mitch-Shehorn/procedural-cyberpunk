@@ -815,7 +815,6 @@ public static class EntranceTests
 
         var hilly = EntrancesIn(new CityGenerator(Config, 1337), -6, 6, 10);
         Assert.True(hilly.Count >= 5, $"only {hilly.Count} entrances around the hilly spawn");
-        Assert.True(flat.Concat(hilly).All(p => p.Entrance.Kind == EntranceKind.Stairwell), "hillside portals are no longer built");
     }
 
     [Test]
@@ -893,7 +892,7 @@ public static class EntranceTests
     {
         var gen = new CityGenerator(Config, 2026);
         int checkedStairs = 0;
-        foreach (var (plan, e) in EntrancesIn(gen, 0, 0, 8).Where(p => p.Entrance.Kind == EntranceKind.Stairwell))
+        foreach (var (plan, e) in EntrancesIn(gen, 0, 0, 8))
         {
             var top = gen.Terrain.CellRect(e.Cell.I, e.Cell.J).Center;
             var stairs = plan.Blocks.Single(b => b.Kind == BlockKind.EntranceStairs && b.Footprint.Contains(top));

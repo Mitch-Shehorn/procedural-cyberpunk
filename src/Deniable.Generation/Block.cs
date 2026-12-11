@@ -11,15 +11,17 @@ public enum BlockKind
     Catwalk,
     HighwayDeck,
     HighwayPillar,
+    /// <summary>Retired: no longer built. (Values are append-only, so retired kinds keep their places.)</summary>
     Earth,
+    /// <summary>Retired: no longer built.</summary>
     TunnelFloor,
-    /// <summary>The walkable slope of a staircase: solid but not drawn; its <see cref="Stairs"/> are drawn instead. (Terrace stairs used it; none are built now.)</summary>
+    /// <summary>Retired: the walkable slope of terrace stairs, gone with the terraces.</summary>
     Ramp,
     Ground,
     EntranceDoor,
     EntranceFrame,
     EntranceSign,
-    /// <summary>The walkable slope of a stairwell's stairs: solid but not drawn, like <see cref="Ramp"/>.</summary>
+    /// <summary>The walkable slope of any staircase: solid but not drawn; its <see cref="Stairs"/> are drawn instead.</summary>
     EntranceStairs,
     Railing,
     GarageDeck,
@@ -29,7 +31,7 @@ public enum BlockKind
     ParkingMarking,
     GarageRamp,
 
-    /// <summary>The steps of a staircase, drawn only: people walk on its slope (a Ramp or EntranceStairs wedge), which is not drawn.</summary>
+    /// <summary>The steps of a staircase, drawn only: people walk on its slope (an <see cref="EntranceStairs"/> wedge), which is not drawn.</summary>
     Stairs,
 
     /// <summary>The solid side wall of a staircase or car ramp.</summary>

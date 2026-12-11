@@ -103,7 +103,7 @@ public sealed class TerrainMap
     public bool IsPaved(int i, int j)
     {
         int perChunk = CellsPerChunk;
-        int bi = FloorDiv(i, perChunk), bj = FloorDiv(j, perChunk);
+        int bi = GeometryMath.FloorDiv(i, perChunk), bj = GeometryMath.FloorDiv(j, perChunk);
 
         // Most lookups land in the same block as the one before; skip the cache for those.
         if (_lastBlock is null || _lastBlockKey != (bi, bj))
@@ -170,7 +170,6 @@ public sealed class TerrainMap
         }
     }
 
-    private static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
 
     /// <summary>
     /// Lowest and highest ground under a footprint: sampled at its corners, every couple of meters

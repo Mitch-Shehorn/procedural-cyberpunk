@@ -45,6 +45,9 @@ public sealed partial class CityGenerator
 
     private readonly ulong _groundCoverSeed;
 
+    // The last noise squares the ground cover used (see Noise.LatticeCache): a chunk's points share them.
+    private Noise.LatticeCache _coverPatchCell, _coverDetailCell;
+
     public WorldConfig Config { get; }
 
     public ulong WorldSeed { get; }
@@ -183,7 +186,7 @@ public sealed partial class CityGenerator
         var ground = BuildGround(cx, cz, entrances, canals);
         var ownedRoads = new List<RoadSegment>();
         AddStreets(blocks, ownedRoads, chunk, streets);
-        ThinStreetsOverCanals(blocks, 0, canals);
+        ThinStreetsOverCanals(blocks, canals);
         AddHighways(blocks, ownedRoads, chunk, highways, streets, reserved);
         AddCanals(blocks, chunk, canals, streets);
 

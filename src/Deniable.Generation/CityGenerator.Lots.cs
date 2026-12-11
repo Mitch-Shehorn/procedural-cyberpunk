@@ -302,7 +302,7 @@ public sealed partial class CityGenerator
     private bool IsLotFree(int i, int j)
     {
         int perBlock = (int)(Config.ChunkSize / Config.TerrainCellSize);
-        int bx = FloorDiv(i, perBlock), bz = FloorDiv(j, perBlock);
+        int bx = GeometryMath.FloorDiv(i, perBlock), bz = GeometryMath.FloorDiv(j, perBlock);
         var block = LotBlockAt(bx, bz);
         block.Free ??= new sbyte[perBlock * perBlock];
 
@@ -327,8 +327,6 @@ public sealed partial class CityGenerator
 
         return block.Free[k] > 0;
     }
-
-    private static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
 
     /// <summary>
     /// Every lot candidate along both sides of a street. Cached per street: the result

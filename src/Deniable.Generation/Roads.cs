@@ -253,10 +253,6 @@ public sealed class RoadNetwork
                 points.Reverse();
             }
 
-            // A street gone on to meet an arterial where the arterial bridges a canal would end over the water: it is
-            // left out.
-            if ((points[^1] != lastBefore && OverCanal(points[^1], plan.Width)) || (points[0] != firstBefore && OverCanal(points[0], plan.Width))) return null;
-
             // A street ending where a canal runs (and not gone on to an arterial) stops short of the canal's wall,
             // unless it runs straight on across it: a bridge. No junction stands in a canal.
             if (points[^1] == lastBefore && IsCanalNode(plan.To) && !RunsOnAcross(dir, plan.To, forward: true)) StopShortOfCanals(points, plan.To, plan.Width);
@@ -481,7 +477,8 @@ public sealed class RoadNetwork
 
         float waterHalf = CanalWaterHalf(district);
         float half = CanalHalf(waterHalf);
-        // Not along an arterial, and its ends (where streets stop short of it or bridge it) well clear of them.
+        // Not along an arterial, and its ends (where streets stop short of it or bridge it) well clear of them, so no
+        // street ever meets an arterial over a canal.
         if (NearArterial(mid, half * 2f) || NearArterial(a, half * 2f + 16f) || NearArterial(b, half * 2f + 16f)) return null;
         // Like local streets, canals give way to landmarks (whose plans never read canals).
         if (LocalBlocked?.Invoke(a, b) == true) return null;
@@ -549,11 +546,6 @@ public sealed class RoadNetwork
             TrimEnd(points, 2f);
         }
     }
-
-    /// <summary>Whether a street end of this width (with its sidewalks and a meter to spare) would reach a canal.</summary>
-    private bool OverCanal(Vector2 end, float width) =>
-        CanalsNear(Rect2.Around(end, end, 40f)).Any(c => c.Segments.Any(sg =>
-            GeometryMath.DistanceToSegment(end, sg.A, sg.B) < c.Width * 0.5f + width * 0.5f + 4f));
 
     /// <summary>Whether a canal starts or ends at lattice node (i, j).</summary>
     private bool IsCanalNode((int I, int J) node)

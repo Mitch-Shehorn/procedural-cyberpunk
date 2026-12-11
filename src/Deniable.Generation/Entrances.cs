@@ -3,11 +3,9 @@ using static Deniable.Generation.DeterministicHash;
 
 namespace Deniable.Generation;
 
+/// <summary>Kinds of undercity entrance (more will come with the undercity: doors in tall retaining walls, shafts).</summary>
 public enum EntranceKind
 {
-    /// <summary>A sealed door in a tall terrace wall beside a street. Not built since the ground became smooth (no terrace walls).</summary>
-    HillsidePortal,
-
     /// <summary>A stair pit dug into open ground beside a sidewalk, ending at a sealed door.</summary>
     Stairwell,
 }
@@ -34,19 +32,17 @@ public readonly record struct Entrance(
     /// <summary>The grid step across the entrance (perpendicular to <see cref="Into"/>).</summary>
     public (int I, int J) Across => (Into.J != 0 ? 1 : 0, Into.I != 0 ? 1 : 0);
 
-    /// <summary>Cells dug out (stairwells only): the stairs and the landing.</summary>
+    /// <summary>Cells dug out: the stairs and the landing.</summary>
     public IEnumerable<(int I, int J)> PitCells()
     {
-        if (Kind != EntranceKind.Stairwell) yield break;
         for (int k = 0; k < PitLength; k++) yield return Step(k);
     }
 
     /// <summary>Cells nothing else may use: the pit and everything around it.</summary>
     public IEnumerable<(int I, int J)> ReservedCells()
     {
-        int length = Kind == EntranceKind.Stairwell ? PitLength + 1 : 1;
         var across = Across;
-        for (int k = -1; k < length; k++)
+        for (int k = -1; k < PitLength + 1; k++)
         for (int a = -1; a <= 1; a++)
         {
             var (i, j) = Step(k);
@@ -262,7 +258,7 @@ public sealed partial class CityGenerator
     {
         foreach (var e in entrances)
         {
-            if (e.Kind == EntranceKind.Stairwell && chunk.Contains(Terrain.CellRect(e.Cell.I, e.Cell.J).Center)) AddStairwell(blocks, e);
+            if (chunk.Contains(Terrain.CellRect(e.Cell.I, e.Cell.J).Center)) AddStairwell(blocks, e);
         }
     }
 

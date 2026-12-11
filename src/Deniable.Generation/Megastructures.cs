@@ -754,18 +754,6 @@ public sealed partial class CityGenerator
         if (m.Tower is not null) AddHiveTower(blocks, m);
     }
 
-    private static Rect2 BoundsOf(IReadOnlyList<Obb2> boxes)
-    {
-        var b = boxes[0].Bounds();
-        foreach (var box in boxes)
-        {
-            var o = box.Bounds();
-            b = new Rect2(MathF.Min(b.MinX, o.MinX), MathF.Min(b.MinZ, o.MinZ), MathF.Max(b.MaxX, o.MaxX), MathF.Max(b.MaxZ, o.MaxZ));
-        }
-
-        return b;
-    }
-
     /// <summary>The signed turn at p (radians, positive turning left) from a through p to b.</summary>
     private static float Turn(Vector2 a, Vector2 p, Vector2 b)
     {

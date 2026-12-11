@@ -185,6 +185,9 @@ public readonly record struct Obb2(Vector2 Center, Vector2 HalfExtents, float Ya
 
 public static class GeometryMath
 {
+    /// <summary>Integer division rounding toward negative infinity (grid cells left of or below 0 included).</summary>
+    public static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
+
     public static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
     {
         var ab = b - a;
