@@ -10,7 +10,7 @@ See README.md for setup and docs/design.md for the design direction.
   build and test without the Godot SDK, and may later run on a headless co-op server.
   `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
   `.Infrastructure.cs` (terrain, streets, highways), `.Lots.cs` (lot field, conflict rule,
-  buildings), `.Buildings.cs` (building forms), `.Parking.cs` (surface lots, garages), `.Walls.cs` (retaining walls),
+  buildings), `.Buildings.cs` (building forms), `.Parking.cs` (surface lots, garages), `.Places.cs` (places to find), `.Walls.cs` (retaining walls),
   `.Connectors.cs` (catwalks, stairs) and `Entrances.cs`; the ground mesh is `Ground.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
   collision; they hold no generation rules.
@@ -119,10 +119,35 @@ See README.md for setup and docs/design.md for the design direction.
   rubble) and shanties (shacks with lanes between). `PlanBuilding` decides a lot's building
   from the lot alone (cached with its verdict, like parking), including `BuildingMass.Base`,
   the part solid at ground level: the ground is left out only under that. Catwalks attach only
-  below `SolidTop` (podiums, not the shafts above) and never out of a street face hung with
-  galleries, awnings or signs, which only frontage buildings get; nothing a form adds stands
+  below `SolidTop` (podiums, not the shafts above), never out of a street face hung with
+  galleries, awnings or signs, which only frontage buildings get, and never over a place other
+  than a courtyard or a shrine; nothing a form adds stands
   on a road, and over a sidewalk only awnings, signs and galleries reach, 2.5 m up or more.
   Heights still come from the old stream (`Salt.Buildings`); shapes from `Salt.BuildingForm`.
+- Places (`CityGenerator.Places.cs`): a surviving lot may become a place to find instead of a
+  building (`LotUse.Place`, a `PlaceSite` planned from the lot alone on `Salt.Places` and cached with
+  its verdict; `ColumnPlan.Places`). Big places stand on frontage slots laid out big for them in
+  `AddLots` (`PlaceSlot`, their own random stream; `DistrictProfile.PlaceChance` and sizes); a place
+  slot wins a tie against any other lot of its rank. Small ones take lots the open-lot roll left
+  empty. Corp Core: plazas (a monument: obelisk, twisted slab stack, giant statue or corporate
+  monolith), construction sites. Residential: construction sites, plazas, shrines. Market: market
+  halls (stalls under an open-sided pitched roof), shrines. Industrial: container yards with a
+  gantry crane, junkyards, construction sites. Slag: junkyards, market halls, shrines. A place that
+  does not fit (too small, too steep) falls back to a simpler one, or the lot gets a building.
+  Everything a place adds stays on its lot (`PlaceTests`).
+  - Courtyards: back lots in Residential, Market and the Slag (`IsCourtyard`), reached through a
+    3.2 m passage through the ground floor of the frontage building in front (`BuildingMass.Passage`,
+    `CutPassage`: its walls split either side and bridged at 3.6 m, anything else in the way taken
+    out, paved and lit). Front and back lots know each other (`LotCandidate.Partner`, `PartnerOf`)
+    and decide without a cycle: a courtyard asks only whether its frontage lot survives and is not
+    parking, a place slot or open ground; the frontage building asks whether its partner is a courtyard.
+  - Construction sites: a ground floor slab with steps up from the gate, floors every 4 m on columns,
+    switchback stairs at one end (each slab holed and railed over the flight arriving from below;
+    20 cm risers on 25 cm treads), column stubs on top, a tower crane behind, hoardings with lit ads.
+    The only buildings people can climb so far (`ConstructionSitesCanBeClimbed`).
+  - Paving lies 1 cm under the natural surface (`PavingLift`): over the ground, under every street layer.
+  - Anything hung over a walkway is at least 2 m up (the player is 1.8 m tall); tree crowns start
+    2.1 m over the ground and stay on their lot.
 - Lots keep clear of every street's sidewalks, crossing streets included (`ClearOfRoads`:
   half width plus setback); a blocked lot first gets shallower, then narrower, keeping one end
   flush with its neighbor.
@@ -136,8 +161,9 @@ See README.md for setup and docs/design.md for the design direction.
   two kinds never share a surface height); arterials and
   Corp Core streets get planted medians (`AddMedians`), broken around every junction, including
   streets ending on them in a T.
-- `Block.Style` picks a variant: a shade for buildings, a color for signs, awnings, shacks and
-  containers. The mesh builder keys materials by kind, district (buildings) and style; buildings
+- `Block.Style` picks a variant: a shade for buildings, a color for signs, awnings, shacks,
+  containers, wrecks and stalls; paving (concrete, stone, tile, brick), monuments (concrete, bronze,
+  red lacquer, dark roof), trees (trunk, two greens) and cranes (yellow, orange) have a few each. The mesh builder keys materials by kind, district (buildings) and style; buildings
   light their windows per district (`Facade`: cold and bright in Corp Core, neon in Market,
   sodium in Industrial, mostly dark in the Slag).
 - Intersections get one 16-sided pad each (eight strips, see `AddRoundPad`), deduplicated
@@ -191,7 +217,9 @@ See README.md for setup and docs/design.md for the design direction.
   with roads through them. Catwalks could link to garage decks (they avoid garages now).
 - Planned next: vertical access (stair towers, doors, shafts) together with the undercity;
   then highway interchanges with on-ramps.
-- Buildings are solid (garages aside): catwalks and rooftops are only reachable in noclip. Next:
+- Places are gray boxes too: dressing (props, real signs, lights) will replace them. Next phases:
+  landmarks (rare, big, memorable places), then water (canals, fountains in the plazas).
+- Buildings are solid (garages and construction sites aside): catwalks and rooftops are only reachable in noclip. Next:
   external stair towers and doors (vertical cores), then the validation pass.
 - Chunks are built on worker threads (`WorldStreamer`): each worker owns a `CityGenerator`
   (they are not thread-safe) and builds a whole column's wanted bands into plain mesh

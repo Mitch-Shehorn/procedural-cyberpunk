@@ -42,6 +42,7 @@ public sealed partial class CityGenerator
             var (use, site) = UseOf(lot);
             if (use == LotUse.Parking) holes.Add(site!.Value.Lot);
             else if (use == LotUse.Building && BuildingOn(lot).Base is { } solid) covers.Add(solid);
+            else if (use == LotUse.Place && PlaceOn(lot).Base is { } floor) covers.Add(floor);
         }
 
         foreach (var e in entrances)

@@ -284,7 +284,8 @@ public static class ChunkMeshBuilder
     /// </summary>
     private static bool RestsOnGround(BlockKind kind) => kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk
         or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Stairs or BlockKind.RetainingWall or BlockKind.Median
-        or BlockKind.Lane or BlockKind.Rubble or BlockKind.Fence or BlockKind.Column or BlockKind.Shed or BlockKind.Stack or BlockKind.Tank;
+        or BlockKind.Lane or BlockKind.Rubble or BlockKind.Fence or BlockKind.Column or BlockKind.Shed or BlockKind.Stack or BlockKind.Tank
+        or BlockKind.Paving or BlockKind.Wreck or BlockKind.Stall;
 
     /// <summary>The ground's one material: its colors come from its vertices (see <see cref="CoverColor"/>).</summary>
     private const byte GroundStyle = 255;
@@ -293,11 +294,14 @@ public static class ChunkMeshBuilder
     private static int Variants(BlockKind kind) => kind switch
     {
         BlockKind.Building => BuildingShades.Length,
-        BlockKind.Sign or BlockKind.Awning or BlockKind.Shack or BlockKind.Container => 6,
+        BlockKind.Sign or BlockKind.Awning or BlockKind.Shack or BlockKind.Container or BlockKind.Wreck or BlockKind.Stall => 6,
+        BlockKind.Paving or BlockKind.Monument => 4,
+        BlockKind.Tree => 3,
+        BlockKind.Crane => 2,
         _ => 1,
     };
 
-    /// <summary>Buildings vary by district and shade; signs, awnings, shacks and containers by color; every other kind has one material.</summary>
+    /// <summary>Buildings vary by district and shade; signs, awnings, shacks, containers and the like by color; every other kind has one material.</summary>
     private static (BlockKind, DistrictType, byte) MaterialKey(BlockKind kind, DistrictType district, byte style) =>
         (kind, kind == BlockKind.Building ? district : DistrictType.Slag, style == GroundStyle ? style : (byte)(style % Variants(kind)));
 
@@ -400,8 +404,39 @@ public static class ChunkMeshBuilder
         new(0.55f, 0.2f, 0.14f), new(0.16f, 0.3f, 0.5f), new(0.24f, 0.42f, 0.3f), new(0.7f, 0.42f, 0.12f), new(0.45f, 0.46f, 0.48f), new(0.15f, 0.45f, 0.48f),
     };
 
+    private static readonly Color[] WreckColors =
+    {
+        new(0.36f, 0.2f, 0.16f), new(0.26f, 0.3f, 0.34f), new(0.4f, 0.36f, 0.26f), new(0.2f, 0.26f, 0.22f), new(0.44f, 0.42f, 0.4f), new(0.16f, 0.15f, 0.15f),
+    };
+
+    private static readonly Color[] StallColors =
+    {
+        new(0.45f, 0.32f, 0.2f), new(0.3f, 0.42f, 0.46f), new(0.52f, 0.2f, 0.2f), new(0.3f, 0.4f, 0.24f), new(0.5f, 0.44f, 0.3f), new(0.36f, 0.28f, 0.4f),
+    };
+
+    private static readonly Color[] PavingColors =
+    {
+        new(0.44f, 0.44f, 0.46f), new(0.4f, 0.38f, 0.35f), new(0.38f, 0.36f, 0.38f), new(0.42f, 0.28f, 0.24f),
+    };
+
+    private static readonly Color[] MonumentColors =
+    {
+        new(0.56f, 0.55f, 0.53f), new(0.3f, 0.25f, 0.18f), new(0.62f, 0.13f, 0.1f), new(0.17f, 0.16f, 0.16f),
+    };
+
+    private static readonly Color[] TreeColors = { new(0.3f, 0.22f, 0.16f), new(0.18f, 0.32f, 0.16f), new(0.12f, 0.22f, 0.13f) };
+
+    private static readonly Color[] CraneColors = { new(0.85f, 0.64f, 0.1f), new(0.78f, 0.34f, 0.1f) };
+
     private static Color ColorFor(BlockKind kind, DistrictType district, byte style) => kind switch
     {
+        BlockKind.Wreck => WreckColors[style % WreckColors.Length],
+        BlockKind.Stall => StallColors[style % StallColors.Length],
+        BlockKind.Paving => PavingColors[style % PavingColors.Length],
+        BlockKind.Monument => MonumentColors[style % MonumentColors.Length],
+        BlockKind.Tree => TreeColors[style % TreeColors.Length],
+        BlockKind.Crane => CraneColors[style % CraneColors.Length],
+        BlockKind.Skeleton => new Color(0.52f, 0.51f, 0.49f),
         BlockKind.Sign => NeonColors[style % NeonColors.Length],
         BlockKind.Awning => AwningColors[style % AwningColors.Length],
         BlockKind.Shack => ShackColors[style % ShackColors.Length],

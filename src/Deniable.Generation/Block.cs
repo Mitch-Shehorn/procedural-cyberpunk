@@ -76,6 +76,27 @@ public enum BlockKind
 
     /// <summary>A heap of rubble from a fallen building.</summary>
     Rubble,
+
+    /// <summary>Paving laid over the ground: plazas, market hall floors, shrine paths, passages.</summary>
+    Paving,
+
+    /// <summary>Monuments, plinths, benches and shrine woodwork. <see cref="Block.Style"/>: 0 concrete, 1 dark bronze, 2 red lacquer, 3 dark roof.</summary>
+    Monument,
+
+    /// <summary>A crane: tower cranes, gantries, scrapyard cranes. <see cref="Block.Style"/>: 0 yellow, 1 orange.</summary>
+    Crane,
+
+    /// <summary>A wrecked or crushed car. <see cref="Block.Style"/> picks its faded color.</summary>
+    Wreck,
+
+    /// <summary>A market stall's counter or shelves. <see cref="Block.Style"/> picks its color.</summary>
+    Stall,
+
+    /// <summary>A tree. <see cref="Block.Style"/>: 0 trunk, 1 canopy, 2 dark canopy.</summary>
+    Tree,
+
+    /// <summary>The raw concrete frame of a building going up: columns and floor slabs.</summary>
+    Skeleton,
 }
 
 /// <summary>Which way a ramp climbs. A ramp is a wedge inside its bounding box.</summary>

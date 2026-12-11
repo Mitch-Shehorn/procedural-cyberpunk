@@ -108,7 +108,11 @@ public sealed partial class CityGenerator
                 break;
         }
 
-        return new BuildingMass(footprint, height, lot.Id, baseLow - FoundationDepth, baseHigh, form, solid, solidHeight, lot.Front, frontage);
+        // A passage through the ground floor to a courtyard behind (a slab on pilotis is open underneath already).
+        bool passage = frontage && form != BuildingForm.SlabOnPilotis && lot.Partner is not null && IsCourtyard(PartnerOf(lot));
+
+        return new BuildingMass(footprint, height, lot.Id, baseLow - FoundationDepth, baseHigh, form, solid, solidHeight, lot.Front, frontage,
+            passage);
     }
 
     private const float SawtoothRise = 2.5f, ShackHeight = 2.8f;
@@ -152,6 +156,13 @@ public sealed partial class CityGenerator
     // ---- geometry
 
     private void AddBuilding(List<Block> blocks, BuildingMass b)
+    {
+        int first = blocks.Count;
+        AddBuildingForm(blocks, b);
+        if (b.Passage) CutPassage(blocks, first, b);
+    }
+
+    private void AddBuildingForm(List<Block> blocks, BuildingMass b)
     {
         var rng = new Rng(Hash(b.Id, Salt.BuildingForm, 1));
         byte shade = (byte)rng.Range(0, 4);

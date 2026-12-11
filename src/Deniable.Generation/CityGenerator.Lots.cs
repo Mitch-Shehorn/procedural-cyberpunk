@@ -12,7 +12,7 @@ namespace Deniable.Generation;
 //   - lots per block (LotBlockAt): every candidate touching one chunk-sized block, plus which
 //     of the block's site cells no candidate touches (open ground for entrances);
 //   - survival per lot (Survives): the conflict rule's verdict for one candidate, and what the
-//     lot became (UseOf): a building, parking or open ground.
+//     lot became (UseOf): a building, parking, a place or open ground.
 // Each is a pure function of its key, so caching (and evicting) them never changes the city.
 public sealed partial class CityGenerator
 {
@@ -55,10 +55,29 @@ public sealed partial class CityGenerator
 
     /// <param name="Front">Unit vector from the lot toward its street.</param>
     /// <param name="GarageSlot">Laid out at garage size, for a parking garage (see <see cref="ChooseParking"/>).</param>
-    private readonly record struct LotCandidate(Obb2 Footprint, ulong Id, int Rank, Vector2 Front, bool GarageSlot = false)
+    /// <param name="PlaceSlot">Laid out big, for a place (see <see cref="PlanPlace"/>).</param>
+    /// <param name="Partner">The lot laid out with it: behind a frontage lot, its back lot; in front of a back lot, its frontage lot.</param>
+    private readonly record struct LotCandidate(Obb2 Footprint, ulong Id, int Rank, Vector2 Front, bool GarageSlot = false,
+        bool PlaceSlot = false, LotLink? Partner = null)
     {
-        /// <summary>Whether this lot wins a tie for the same ground against <paramref name="other"/>.</summary>
-        public bool Outranks(LotCandidate other) => Rank > other.Rank || (Rank == other.Rank && Id > other.Id);
+        /// <summary>
+        /// Whether this lot wins a tie for the same ground against <paramref name="other"/>: the higher rank, then
+        /// a slot laid out for a place (big places would otherwise lose a corner to a crossing street's lots), then the higher id.
+        /// </summary>
+        public bool Outranks(LotCandidate other) =>
+            Rank > other.Rank || (Rank == other.Rank && (PlaceSlot != other.PlaceSlot ? PlaceSlot : Id > other.Id));
+    }
+
+    /// <summary>Enough of a lot candidate to rebuild it exactly (see <see cref="PartnerOf"/>).</summary>
+    private readonly record struct LotLink(Obb2 Footprint, ulong Id, int Rank, bool GarageSlot, bool PlaceSlot);
+
+    private static LotLink LinkTo(LotCandidate lot) => new(lot.Footprint, lot.Id, lot.Rank, lot.GarageSlot, lot.PlaceSlot);
+
+    /// <summary>The lot laid out with this one, exactly as <see cref="AddLots"/> made it (each is the other's partner).</summary>
+    private static LotCandidate PartnerOf(LotCandidate lot)
+    {
+        var link = lot.Partner!.Value;
+        return new LotCandidate(link.Footprint, link.Id, link.Rank, lot.Front, link.GarageSlot, link.PlaceSlot, LinkTo(lot));
     }
 
     /// <summary>Every lot candidate touching one chunk-sized block, and which of its site cells are free of them.</summary>
@@ -84,6 +103,8 @@ public sealed partial class CityGenerator
         public ParkingSite? Parking { get; set; }
 
         public BuildingMass? Building { get; set; }
+
+        public PlaceSite? Place { get; set; }
     }
 
     /// <summary>What a lot candidate became.</summary>
@@ -95,6 +116,8 @@ public sealed partial class CityGenerator
         Open,
         Building,
         Parking,
+        /// <summary>A place to find (see CityGenerator.Places.cs).</summary>
+        Place,
     }
 
     /// <summary>
@@ -109,12 +132,26 @@ public sealed partial class CityGenerator
         if (verdict.Use is { } known) return (known, verdict.Parking);
 
         if (!Survives(lot, ConflictRounds)) verdict.Use = LotUse.Lost;
+        else if (IsCourtyard(lot))
+        {
+            verdict.Use = LotUse.Place;
+            verdict.Place = PlanCourtyard(lot);
+        }
         else if (ChooseParking(lot) is { } site)
         {
             verdict.Use = LotUse.Parking;
             verdict.Parking = site;
         }
-        else if (new Rng(Hash(lot.Id, Salt.Buildings)).Chance(OpenLotChance)) verdict.Use = LotUse.Open;
+        else if (lot.PlaceSlot && PlanPlace(lot, large: true) is { } big)
+        {
+            verdict.Use = LotUse.Place;
+            verdict.Place = big;
+        }
+        else if (IsLeftOpen(lot))
+        {
+            verdict.Place = PlanPlace(lot, large: false);
+            verdict.Use = verdict.Place is null ? LotUse.Open : LotUse.Place;
+        }
         else
         {
             verdict.Use = LotUse.Building;
@@ -131,15 +168,25 @@ public sealed partial class CityGenerator
         return VerdictFor(lot).Building!.Value;
     }
 
+    /// <summary>The place planned for a lot whose use is <see cref="LotUse.Place"/>.</summary>
+    private PlaceSite PlaceOn(LotCandidate lot)
+    {
+        UseOf(lot);
+        return VerdictFor(lot).Place!.Value;
+    }
+
     /// <summary>Share of surviving lots (not parking) left open.</summary>
     private const float OpenLotChance = 0.06f;
+
+    /// <summary>The roll that leaves a lot open (the same one <see cref="PlanBuilding"/> skips over).</summary>
+    private static bool IsLeftOpen(LotCandidate lot) => new Rng(Hash(lot.Id, Salt.Buildings)).Chance(OpenLotChance);
 
     /// <summary>
     /// One building (or parking, see <see cref="ChooseParking"/>) on every lot owned by this column that survives the conflict rule:
     /// lots on both sides of every street, in a frontage row and a back row, compete for
     /// the ground where they overlap (see <see cref="Survives"/>).
     /// </summary>
-    private List<BuildingMass> PlaceBuildings(int cx, int cz, List<ParkingSite> parking)
+    private List<BuildingMass> PlaceBuildings(int cx, int cz, List<ParkingSite> parking, List<PlaceSite> places)
     {
         var chunk = Config.ChunkRect(cx, cz);
         var buildings = new List<BuildingMass>();
@@ -152,6 +199,7 @@ public sealed partial class CityGenerator
             var (use, site) = UseOf(lot);
             if (use == LotUse.Parking) parking.Add(site!.Value);
             if (use == LotUse.Building) buildings.Add(BuildingOn(lot));
+            if (use == LotUse.Place) places.Add(PlaceOn(lot));
         }
 
         return buildings;
@@ -335,6 +383,23 @@ public sealed partial class CityGenerator
                 garage = false;
             }
 
+            // Now and then a frontage slot is laid out big, for a place to find (a market hall, a yard,
+            // a plaza...). Its own random stream too.
+            var placeRng = new Rng(Hash(edge.Id, Salt.Places, side, index));
+            float placeChance = frontRank == ArterialFrontRank ? profile.PlaceChance : profile.PlaceChance * 0.67f;
+            bool place = !garage && placeRng.Chance(placeChance);
+            float placeWidth = placeRng.Range(profile.PlaceWidthMin, profile.PlaceWidthMax);
+            float placeDepth = placeRng.Range(profile.PlaceDepthMin, profile.PlaceDepthMax);
+            if (place && along + placeWidth <= edge.Length - IntersectionClearance)
+            {
+                width = placeWidth;
+                frontDepth = placeDepth;
+            }
+            else
+            {
+                place = false;
+            }
+
             if (along + width > edge.Length - IntersectionClearance) break;
 
             var (point, tangent) = edge.Sample(along + width * 0.5f);
@@ -343,12 +408,18 @@ public sealed partial class CityGenerator
 
             if (FitLot(point, normal, yaw, width, frontStart, frontDepth) is { } front)
             {
-                candidates.Add(new LotCandidate(front, Hash(edge.Id, side, index), frontRank, -normal, garage));
+                var frontLot = new LotCandidate(front, Hash(edge.Id, side, index), frontRank, -normal, garage, place);
 
                 float backStart = frontStart + front.HalfExtents.Y * 2f + backGap;
                 if (FitLot(point, normal, yaw, width, backStart, backDepth) is { } back)
                 {
-                    candidates.Add(new LotCandidate(back, Hash(edge.Id, side, index + 1_000_000), BackLotRank, -normal));
+                    var backLot = new LotCandidate(back, Hash(edge.Id, side, index + 1_000_000), BackLotRank, -normal, Partner: LinkTo(frontLot));
+                    candidates.Add(frontLot with { Partner = LinkTo(backLot) });
+                    candidates.Add(backLot);
+                }
+                else
+                {
+                    candidates.Add(frontLot);
                 }
             }
 

@@ -33,6 +33,7 @@ Image names say what they show:
 | 16 | 2026-12-08 | [Cleanup and speed](2026-12-08-16-cleanup-and-speed/) | #17 |
 | 17 | 2026-12-08 | [Smooth terrain](2026-12-08-17-smooth-terrain/) | #18 |
 | 18 | 2026-12-09 | [District identity](2026-12-09-18-district-identity/) | #20 |
+| 19 | 2026-12-09 | [Places to find](2026-12-09-19-places-to-find/) | #21 |
 
 To add an entry, make the next numbered folder, drop the images in with the naming above,
 add a short README, and add a row to this table.
