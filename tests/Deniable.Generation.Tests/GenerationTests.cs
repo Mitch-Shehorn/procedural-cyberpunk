@@ -112,8 +112,10 @@ public static class LayoutTests
     {
         foreach (ulong seed in new ulong[] { 99, 2026 })
         {
+            // Density by ground covered, not count: warehouse districts have few, big buildings.
             var buildings = BuildingsIn(new CityGenerator(Config, seed), -3, 3);
-            Assert.True(buildings.Count > 100, $"only {buildings.Count} buildings in a 7x7 chunk area");
+            float covered = buildings.Sum(b => 4f * b.Footprint.HalfExtents.X * b.Footprint.HalfExtents.Y) / (49f * Config.ChunkSize * Config.ChunkSize);
+            Assert.True(buildings.Count > 60 && covered > 0.08f, $"only {buildings.Count} buildings covering {covered:P0} of a 7x7 chunk area");
 
             for (int i = 0; i < buildings.Count; i++)
             for (int j = i + 1; j < buildings.Count; j++)
@@ -236,8 +238,11 @@ public static class LayoutTests
         foreach (var b in BuildingsIn(new CityGenerator(Config, 3), -2, 2))
         {
             Assert.True(b.Height > 0f && b.Roof <= ceiling, $"building of height {b.Height} on {b.BaseHigh} pokes above {ceiling}");
+
+            // Sheds (sawtooth roofs), ruins (broken walls) and shanties have no floors to line up.
+            if (b.Form is BuildingForm.Shed or BuildingForm.Ruin or BuildingForm.Shanty) continue;
             Assert.True(MathF.Abs(b.Height / Config.FloorHeight - MathF.Round(b.Height / Config.FloorHeight)) < 1e-4f,
-                $"height {b.Height} is not a whole number of floors");
+                $"{b.Form} height {b.Height} is not a whole number of floors");
         }
     }
 
@@ -610,8 +615,10 @@ public static class TerrainTests
         {
             foreach (var b in gen.PlanColumn(cx, cz).Buildings)
             {
+                // Only the part solid at ground level has walls down to the ground (a shanty has none).
+                if (b.Base is not { } solid) continue;
                 total++;
-                var c = b.Footprint.Corners();
+                var c = solid.Corners();
                 for (int k = 0; k < 4; k++)
                 for (float t = 0f; t < 1f; t += 0.125f)
                 {
@@ -983,7 +990,8 @@ public static class PavingTests
                 var corners = b.Footprint.Corners();
                 int layer = b.Kind switch
                 {
-                    BlockKind.Road => 2,
+                    BlockKind.Road => 3,
+                    BlockKind.Lane => 2,
                     BlockKind.Sidewalk => 1,
                     _ => -1,
                 };
@@ -994,8 +1002,8 @@ public static class PavingTests
         var ground = new GroundProbe(meshes.ToArray());
 
         var area = Config.ChunkRect(2, 2).Expand(-1f);
-        Span<float> highest = stackalloc float[3];
-        Span<float> lowest = stackalloc float[3];
+        Span<float> highest = stackalloc float[4];
+        Span<float> lowest = stackalloc float[4];
         for (float z = area.MinZ; z < area.MaxZ; z += 0.5f)
         for (float x = area.MinX; x < area.MaxX; x += 0.5f)
         {
@@ -1010,16 +1018,16 @@ public static class PavingTests
                 if (float.IsNaN(lowest[layer]) || top < lowest[layer]) lowest[layer] = top;
             }
 
-            for (int below = 0; below < 3; below++)
-            for (int above = below + 1; above < 3; above++)
+            for (int below = 0; below < 4; below++)
+            for (int above = below + 1; above < 4; above++)
             {
                 if (float.IsNaN(highest[below]) || float.IsNaN(lowest[above])) continue;
                 Assert.True(highest[below] < lowest[above], $"layer {below} pokes through layer {above} at ({x}, {z}) by {highest[below] - lowest[above]} m");
             }
 
-            if (!float.IsNaN(highest[2]))
+            if (!float.IsNaN(highest[3]))
             {
-                Assert.True(highest[2] - lowest[2] < 0.015f, $"overlapping roads disagree by {highest[2] - lowest[2]} m at ({x}, {z})");
+                Assert.True(highest[3] - lowest[3] < 0.015f, $"overlapping roads disagree by {highest[3] - lowest[3]} m at ({x}, {z})");
             }
         }
     }
@@ -1233,4 +1241,261 @@ public static class SeedTests
             Assert.True(high - low < 1f, $"seed {text}: the ground around the start rises {high - low:F1} m");
         }
     }
+}
+
+public static class DistrictTests
+{
+    private static readonly WorldConfig Config = WorldConfig.Default;
+
+    /// <summary>What the building forms add besides the main blocks (whose lots are cleared of streets already).</summary>
+    private static readonly BlockKind[] Details =
+    {
+        BlockKind.Column, BlockKind.Ledge, BlockKind.Awning, BlockKind.Sign, BlockKind.Shack, BlockKind.Shed,
+        BlockKind.Stack, BlockKind.Tank, BlockKind.Container, BlockKind.Fence, BlockKind.Rubble,
+    };
+
+    [Test]
+    public static void EveryDistrictBuildsItsOwnForms()
+    {
+        var seen = new Dictionary<DistrictType, HashSet<BuildingForm>>();
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(Config, seed);
+            for (int cz = -10; cz <= 10; cz++)
+            for (int cx = -10; cx <= 10; cx++)
+            {
+                foreach (var b in gen.PlanColumn(cx, cz).Buildings)
+                {
+                    var district = gen.Districts.GetDistrict(b.Footprint.Center.X, b.Footprint.Center.Y);
+                    if (!seen.TryGetValue(district, out var forms)) seen[district] = forms = new HashSet<BuildingForm>();
+                    forms.Add(b.Form);
+                }
+            }
+        }
+
+        void Expect(DistrictType district, params BuildingForm[] forms)
+        {
+            Assert.True(seen.ContainsKey(district), $"no {district} buildings in the sample");
+            foreach (var form in forms) Assert.True(seen[district].Contains(form), $"no {form} in {district} ({string.Join(", ", seen[district])})");
+        }
+
+        Expect(DistrictType.CorpCore, BuildingForm.SetbackTower, BuildingForm.Ziggurat);
+        Expect(DistrictType.Residential, BuildingForm.SlabOnPilotis, BuildingForm.GalleryBlock);
+        Expect(DistrictType.Market, BuildingForm.Shophouse);
+        Expect(DistrictType.Industrial, BuildingForm.Shed);
+        Expect(DistrictType.Slag, BuildingForm.Ruin, BuildingForm.Shanty);
+        Assert.True(!seen[DistrictType.Slag].Contains(BuildingForm.SetbackTower), "corporate towers in the Slag");
+    }
+
+    [Test]
+    public static void BuildingsKeepTheStreetsClear()
+    {
+        // Nothing a building form adds stands on a road; over a sidewalk only awnings, signs and
+        // galleries reach, well above head height.
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(Config, seed);
+            int overSidewalk = 0;
+            for (int cz = -6; cz <= 6; cz++)
+            for (int cx = -6; cx <= 6; cx++)
+            {
+                var blocks = gen.PlanColumn(cx, cz).Blocks;
+                var paving = new List<Block>();
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    paving.AddRange(gen.PlanColumn(cx + dx, cz + dz).Blocks.Where(b => b.Kind is BlockKind.Road or BlockKind.Lane or BlockKind.Sidewalk));
+                }
+
+                foreach (var d in blocks.Where(b => Details.Contains(b.Kind)))
+                {
+                    var footprint = d.Footprint.Shrink(0.1f);
+                    foreach (var p in paving)
+                    {
+                        if (!p.Footprint.Overlaps(footprint, tolerance: 0f)) continue;
+
+                        // The sidewalk's top under the block (tiles are draped 3 cm under the street surface).
+                        float surface = d.Footprint.Corners().Append(d.Footprint.Center).Max(q => gen.Roads.StreetHeight(q)) - 0.03f;
+                        Assert.True(p.Kind == BlockKind.Sidewalk,
+                            $"seed {seed}: a {d.Kind} at {d.Footprint.Center} stands on a {p.Kind}");
+                        Assert.True(d.Kind is BlockKind.Awning or BlockKind.Sign or BlockKind.Ledge && d.Bounds.Min.Y >= surface + 2.5f,
+                            $"seed {seed}: a {d.Kind} at {d.Footprint.Center} reaches down to {d.Bounds.Min.Y - surface:F1} m over a sidewalk");
+                        overSidewalk++;
+                    }
+                }
+            }
+
+            Assert.True(overSidewalk > 0, $"seed {seed}: no awnings or signs over the sidewalks at all");
+        }
+    }
+
+    [Test]
+    public static void SlabsOnPilotisLeaveRoomToWalkUnder()
+    {
+        var gen = new CityGenerator(Config, 2026);
+        int slabs = 0;
+        for (int cz = -10; cz <= 10; cz++)
+        for (int cx = -10; cx <= 10; cx++)
+        {
+            foreach (var b in gen.PlanColumn(cx, cz).Buildings.Where(b => b.Form == BuildingForm.SlabOnPilotis))
+            {
+                slabs++;
+                float underside = b.BaseHigh + Config.FloorHeight;
+                var h = b.Footprint.HalfExtents;
+                for (float u = -0.95f; u <= 0.95f; u += 0.19f)
+                for (float v = -0.95f; v <= 0.95f; v += 0.19f)
+                {
+                    var p = b.Footprint.ToWorld(new Vector2(u * h.X, v * h.Y));
+                    float headroom = underside - gen.Terrain.SurfaceAt(p);
+                    Assert.True(headroom >= 3.9f, $"only {headroom:F1} m under the slab at {p}");
+                }
+            }
+        }
+
+        Assert.True(slabs > 0, "no slabs on pilotis in the sample");
+    }
+
+    [Test]
+    public static void GroundCoverFollowsTheDistricts()
+    {
+        var gen = new CityGenerator(Config, 1337);
+        var counts = new Dictionary<(DistrictType, GroundCover), int>();
+        for (int cz = -8; cz <= 8; cz++)
+        for (int cx = -8; cx <= 8; cx++)
+        {
+            var g = gen.PlanColumn(cx, cz).Ground;
+            for (int k = 0; k < g.Positions.Length; k++)
+            {
+                var key = (gen.Districts.GetDistrict(g.Positions[k].X, g.Positions[k].Z), g.Covers[k]);
+                counts[key] = counts.GetValueOrDefault(key) + 1;
+            }
+        }
+
+        GroundCover Most(DistrictType d) => counts.Where(c => c.Key.Item1 == d).OrderByDescending(c => c.Value).First().Key.Item2;
+        Assert.Equal(GroundCover.Concrete, Most(DistrictType.CorpCore), "corporate ground is not concrete");
+        Assert.Equal(GroundCover.Grass, Most(DistrictType.Residential), "estate ground is not mostly grass");
+        Assert.True(Most(DistrictType.Slag) is GroundCover.Rubble or GroundCover.Dirt, "the Slag is not rubble and dirt");
+    }
+
+    [Test]
+    public static void MediansBreakAtEveryJunction()
+    {
+        // A median never blocks a junction: it stops well short of every street's end (the crossing
+        // street's half width, its sidewalk and 4 m more: at least 9.5 m for the narrowest lanes).
+        var gen = new CityGenerator(Config, 2026);
+        int medians = 0, lanes = 0;
+        for (int cz = -8; cz <= 8; cz++)
+        for (int cx = -8; cx <= 8; cx++)
+        {
+            var chunk = Config.ChunkRect(cx, cz);
+            var ends = new List<Vector2>();
+            foreach (var roadClass in new[] { RoadClass.Local, RoadClass.Arterial })
+            foreach (var edge in gen.Roads.EdgesNear(chunk.Expand(64f), roadClass))
+            {
+                ends.Add(edge.Points[0]);
+                ends.Add(edge.Points[^1]);
+            }
+
+            foreach (var b in gen.PlanColumn(cx, cz).Blocks)
+            {
+                if (b.Kind == BlockKind.Lane) lanes++;
+                if (b.Kind != BlockKind.Median) continue;
+                medians++;
+                foreach (var end in ends)
+                {
+                    var local = b.Footprint.ToLocal(end);
+                    var h = b.Footprint.HalfExtents;
+                    float gap = new Vector2(MathF.Max(0f, MathF.Abs(local.X) - h.X), MathF.Max(0f, MathF.Abs(local.Y) - h.Y)).Length();
+                    Assert.True(gap > 9.5f, $"a median at {b.Footprint.Center} comes within {gap:F1} m of the junction at {end}");
+                }
+            }
+        }
+
+        Assert.True(medians > 0, "no medians in the sample");
+        Assert.True(lanes > 0, "no market lanes in the sample");
+    }
+}
+
+public static class SurfaceTests
+{
+    private static readonly WorldConfig Config = WorldConfig.Default;
+
+    /// <summary>
+    /// Two drawn faces of different materials in one plane, facing the same way and overlapping, flicker
+    /// (z-fighting): which one wins changes with the view. Paving is layered on purpose and checked by
+    /// <see cref="PavingTests"/>; everything else must keep its faces apart (a garage pillar flush with the
+    /// parapet beside it was the first case found). Undersides are left out: they rest on something.
+    /// </summary>
+    [Test]
+    public static void NoTwoMaterialsShareAFace()
+    {
+        var problems = new List<string>();
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(Config, seed);
+            for (int cz = -6; cz < 6; cz++)
+            for (int cx = -6; cx < 6; cx++)
+            {
+                var blocks = gen.PlanColumn(cx, cz).Blocks
+                    .Where(b => b.Kind is not (BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane or BlockKind.Ground or BlockKind.EntranceStairs))
+                    .ToList();
+                for (int i = 0; i < blocks.Count; i++)
+                for (int j = i + 1; j < blocks.Count; j++)
+                {
+                    var a = blocks[i];
+                    var b = blocks[j];
+                    if (a.Kind == b.Kind && a.Style == b.Style) continue; // one material: nothing to see
+                    if (!Near(a.Bounds, b.Bounds)) continue;
+                    if (SharedFace(a, b) is { } where && problems.Count < 10) problems.Add($"seed {seed}: {a.Kind} / {b.Kind} {where}");
+                }
+            }
+        }
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    private static bool Near(Aabb a, Aabb b) =>
+        a.Min.X <= b.Max.X + 0.01f && b.Min.X <= a.Max.X + 0.01f &&
+        a.Min.Y <= b.Max.Y + 0.01f && b.Min.Y <= a.Max.Y + 0.01f &&
+        a.Min.Z <= b.Max.Z + 0.01f && b.Min.Z <= a.Max.Z + 0.01f;
+
+    /// <summary>Where a and b share a face, or null. Distances are measured between the faces, not from the
+    /// world origin, so float error far from it cannot hide or invent a pair.</summary>
+    private static string? SharedFace(Block a, Block b)
+    {
+        // Flat tops at one height over overlapping footprints.
+        if (FlatTop(a) && FlatTop(b) && MathF.Abs(a.TopAt(0) - b.TopAt(0)) < 0.002f &&
+            a.Footprint.Shrink(0.01f).Overlaps(b.Footprint.Shrink(0.01f), 0f))
+            return $"tops at y {a.TopAt(0):F2}, {a.Footprint.Center}";
+
+        var ca = a.Footprint.Corners();
+        var cb = b.Footprint.Corners();
+        for (int i = 0; i < 4; i++)
+        {
+            var p = ca[i];
+            var e = ca[(i + 1) % 4];
+            float length = Vector2.Distance(p, e);
+            var u = (e - p) / length;
+            var n = new Vector2(u.Y, -u.X);
+            if (Vector2.Dot(n, (p + e) * 0.5f - a.Footprint.Center) < 0f) n = -n;
+            float a0 = MathF.Min(a.BottomAt(i), a.BottomAt((i + 1) % 4)), a1 = MathF.Max(a.TopAt(i), a.TopAt((i + 1) % 4));
+            for (int k = 0; k < 4; k++)
+            {
+                var q = cb[k];
+                var f = cb[(k + 1) % 4];
+                var v = Vector2.Normalize(f - q);
+                var m = new Vector2(v.Y, -v.X);
+                if (Vector2.Dot(m, (q + f) * 0.5f - b.Footprint.Center) < 0f) m = -m;
+                if (Vector2.Dot(n, m) < 0.9999f) continue; // not facing the same way
+                if (MathF.Abs(Vector2.Dot(n, q - p)) > 0.002f || MathF.Abs(Vector2.Dot(n, f - p)) > 0.002f) continue;
+                float s0 = Vector2.Dot(u, q - p), s1 = Vector2.Dot(u, f - p);
+                float along = MathF.Min(length, MathF.Max(s0, s1)) - MathF.Max(0f, MathF.Min(s0, s1));
+                float b0 = MathF.Min(b.BottomAt(k), b.BottomAt((k + 1) % 4)), b1 = MathF.Max(b.TopAt(k), b.TopAt((k + 1) % 4));
+                float up = MathF.Min(a1, b1) - MathF.Max(a0, b0);
+                if (along > 0.02f && up > 0.02f) return $"sides at {(p + e) * 0.5f}, y {MathF.Max(a0, b0):F2}..{MathF.Min(a1, b1):F2}";
+            }
+        }
+        return null;
+    }
+
+    private static bool FlatTop(Block b) => b.TopAt(0) == b.TopAt(1) && b.TopAt(1) == b.TopAt(2) && b.TopAt(2) == b.TopAt(3);
 }

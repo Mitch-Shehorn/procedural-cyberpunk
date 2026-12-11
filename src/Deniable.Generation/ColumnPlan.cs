@@ -2,14 +2,46 @@ using System.Numerics;
 
 namespace Deniable.Generation;
 
+/// <summary>What shape a building takes; each district builds its own (see CityGenerator.Buildings.cs).</summary>
+public enum BuildingForm
+{
+    /// <summary>A plain block.</summary>
+    Box,
+    /// <summary>A podium, a slimmer shaft with setbacks, and a crown: corporate towers.</summary>
+    SetbackTower,
+    /// <summary>A stepped pyramid of tiers.</summary>
+    Ziggurat,
+    /// <summary>A housing slab raised on concrete columns, open underneath, with access galleries.</summary>
+    SlabOnPilotis,
+    /// <summary>A housing block with access galleries along its front.</summary>
+    GalleryBlock,
+    /// <summary>A narrow shop with an awning over the sidewalk and neon signs.</summary>
+    Shophouse,
+    /// <summary>A sawtooth-roofed shed in a fenced yard of containers and tanks.</summary>
+    Shed,
+    /// <summary>A half-collapsed block: broken walls above it and rubble beside it.</summary>
+    Ruin,
+    /// <summary>A cluster of shacks with lanes between them.</summary>
+    Shanty,
+}
+
 /// <summary>
-/// A building before it becomes geometry. It stands on <see cref="BaseHigh"/> (the highest
-/// ground under it) and rises <see cref="Height"/> from there; its foundation reaches down
-/// to <see cref="BaseLow"/>.
+/// A building before it becomes geometry: its lot's <see cref="Footprint"/> (shrunk from the
+/// lot's edges), what <see cref="Form"/> it takes there, and <see cref="Base"/>, the part that
+/// is solid at ground level (null when nothing is: a shanty). It stands on <see cref="BaseHigh"/>
+/// (the highest ground under its base) and its roof is <see cref="Height"/> above that; its
+/// foundation reaches down to <see cref="BaseLow"/>. Up to <see cref="SolidHeight"/> its walls
+/// stand on the whole base (catwalks attach only there). <see cref="Front"/> points to its
+/// street; <see cref="Frontage"/> says whether it faces it directly (awnings and signs hang
+/// only there).
 /// </summary>
-public readonly record struct BuildingMass(Obb2 Footprint, float Height, ulong Id, float BaseLow = 0f, float BaseHigh = 0f)
+public readonly record struct BuildingMass(Obb2 Footprint, float Height, ulong Id, float BaseLow = 0f, float BaseHigh = 0f,
+    BuildingForm Form = BuildingForm.Box, Obb2? Base = null, float SolidHeight = -1f, Vector2 Front = default, bool Frontage = false)
 {
     public float Roof => BaseHigh + Height;
+
+    /// <summary>Top of the part standing on the whole base.</summary>
+    public float SolidTop => BaseHigh + (SolidHeight >= 0f ? SolidHeight : Height);
 }
 
 public enum ParkingKind

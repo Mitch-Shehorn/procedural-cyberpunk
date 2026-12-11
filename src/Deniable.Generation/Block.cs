@@ -37,6 +37,45 @@ public enum BlockKind
 
     /// <summary>A concrete retaining wall around something dug into the ground or raised above it, with a parapet where it drops away.</summary>
     RetainingWall,
+
+    /// <summary>A raised planted strip down the middle of an arterial or a corporate boulevard.</summary>
+    Median,
+
+    /// <summary>A market lane: the carriageway of a street too narrow for traffic, paved for people.</summary>
+    Lane,
+
+    /// <summary>A concrete column: the pilotis a slab block stands on.</summary>
+    Column,
+
+    /// <summary>A concrete gallery or ledge along a facade: the access decks of a slab block.</summary>
+    Ledge,
+
+    /// <summary>A shop awning over the sidewalk. <see cref="Block.Style"/> picks its color.</summary>
+    Awning,
+
+    /// <summary>A neon sign. <see cref="Block.Style"/> picks its color.</summary>
+    Sign,
+
+    /// <summary>A shack of scrap and sheet metal. <see cref="Block.Style"/> picks its color.</summary>
+    Shack,
+
+    /// <summary>The body and sawtooth roof of an industrial shed.</summary>
+    Shed,
+
+    /// <summary>A chimney stack.</summary>
+    Stack,
+
+    /// <summary>A storage tank (two square boxes turned 45° apart make an octagon).</summary>
+    Tank,
+
+    /// <summary>A shipping container. <see cref="Block.Style"/> picks its color.</summary>
+    Container,
+
+    /// <summary>A chain-link or sheet fence around a yard.</summary>
+    Fence,
+
+    /// <summary>A heap of rubble from a fallen building.</summary>
+    Rubble,
 }
 
 /// <summary>Which way a ramp climbs. A ramp is a wedge inside its bounding box.</summary>
@@ -65,8 +104,9 @@ public enum RampRise
 /// </list>
 /// The top of a non-flat block is two triangles, corners (0, 1, 2) and (0, 2, 3).
 /// </summary>
+/// <param name="Style">Which variant of its kind to draw: a shade for buildings, a color for signs, awnings, shacks and containers.</param>
 public readonly record struct Block(
-    Aabb Bounds, BlockKind Kind, RampRise Rise = RampRise.None, float Yaw = 0f, float Thickness = 0f, Vector4 Tops = default)
+    Aabb Bounds, BlockKind Kind, RampRise Rise = RampRise.None, float Yaw = 0f, float Thickness = 0f, Vector4 Tops = default, byte Style = 0)
 {
     /// <summary>
     /// A slab draped over a height surface: each top corner sits at <paramref name="heightAt"/>

@@ -82,6 +82,8 @@ public sealed partial class CityGenerator
         public LotUse? Use { get; set; }
 
         public ParkingSite? Parking { get; set; }
+
+        public BuildingMass? Building { get; set; }
     }
 
     /// <summary>What a lot candidate became.</summary>
@@ -112,9 +114,21 @@ public sealed partial class CityGenerator
             verdict.Use = LotUse.Parking;
             verdict.Parking = site;
         }
-        else verdict.Use = new Rng(Hash(lot.Id, Salt.Buildings)).Chance(OpenLotChance) ? LotUse.Open : LotUse.Building;
+        else if (new Rng(Hash(lot.Id, Salt.Buildings)).Chance(OpenLotChance)) verdict.Use = LotUse.Open;
+        else
+        {
+            verdict.Use = LotUse.Building;
+            verdict.Building = PlanBuilding(lot);
+        }
 
         return (verdict.Use.Value, verdict.Parking);
+    }
+
+    /// <summary>The building planned for a lot whose use is <see cref="LotUse.Building"/> (see <see cref="PlanBuilding"/>).</summary>
+    private BuildingMass BuildingOn(LotCandidate lot)
+    {
+        UseOf(lot);
+        return VerdictFor(lot).Building!.Value;
     }
 
     /// <summary>Share of surviving lots (not parking) left open.</summary>
@@ -137,25 +151,7 @@ public sealed partial class CityGenerator
         {
             var (use, site) = UseOf(lot);
             if (use == LotUse.Parking) parking.Add(site!.Value);
-            if (use != LotUse.Building) continue;
-
-            var footprint = lot.Footprint.Shrink(BuildingInset);
-            var (baseLow, baseHigh) = Terrain.RangeUnder(footprint);
-            var rng = new Rng(Hash(lot.Id, Salt.Buildings));
-            rng.Chance(OpenLotChance); // the roll that left some lots open (see UseOf)
-
-            var profile = Districts.GetProfile(lot.Footprint.Center.X, lot.Footprint.Center.Y);
-            float height = rng.Chance(profile.TowerChance)
-                ? rng.Range(profile.MaxHeight, profile.TowerMaxHeight)
-                : rng.Range(profile.MinHeight, profile.MaxHeight);
-
-            // Stand on the highest ground under the footprint; the foundation drops below the lowest,
-            // so buildings on a slope show their foundations on the downhill side, and the ground
-            // (left out under the building) never shows a gap beneath its walls.
-            float headroom = MathF.Floor((Config.BandTop(Config.MaxBand) - baseHigh) / Config.FloorHeight) * Config.FloorHeight;
-            height = MathF.Max(MathF.Min(Snap(height, Config.FloorHeight), headroom), Config.FloorHeight);
-
-            buildings.Add(new BuildingMass(footprint, height, lot.Id, baseLow - FoundationDepth, baseHigh));
+            if (use == LotUse.Building) buildings.Add(BuildingOn(lot));
         }
 
         return buildings;
@@ -364,21 +360,37 @@ public sealed partial class CityGenerator
     /// The deepest of a few shrinking depths at which a lot starting <paramref name="start"/>
     /// from the street keeps clear of every road, or null if even the shallowest touches one.
     /// </summary>
+    private static readonly float[] LotWidthScales = { 1f, 0.75f, 0.55f };
+
     private Obb2? FitLot(Vector2 point, Vector2 normal, float yaw, float width, float start, float depth)
     {
-        foreach (float scale in LotDepthScales)
+        // Shallower first, then narrower (corner lots shrink away from the crossing street's sidewalk).
+        foreach (float widthScale in LotWidthScales)
         {
-            float d = depth * scale;
-            if (d < 6f) break;
+            float w = width * widthScale;
+            if (w < 6f) break;
 
-            var footprint = new Obb2(point + normal * (start + d * 0.5f), new Vector2(width * 0.5f, d * 0.5f), yaw);
-            if (ClearOfRoads(footprint)) return footprint;
+            // A narrower lot keeps one end where the full lot's was: flush with its neighbor, pulled back from the corner.
+            var along = new Vector2(MathF.Cos(yaw), MathF.Sin(yaw));
+            float slide = (width - w) * 0.5f;
+            foreach (float shift in widthScale < 1f ? new[] { -slide, slide } : new[] { 0f })
+            foreach (float scale in LotDepthScales)
+            {
+                float d = depth * scale;
+                if (d < 6f) break;
+
+                var footprint = new Obb2(point + along * shift + normal * (start + d * 0.5f), new Vector2(w * 0.5f, d * 0.5f), yaw);
+                if (ClearOfRoads(footprint)) return footprint;
+            }
         }
 
         return null;
     }
 
-    /// <summary>Whether a lot keeps clear of every street, and of every highway with room for the deck's shoulders.</summary>
+    /// <summary>
+    /// Whether a lot keeps clear of every street and its sidewalks (round junction pads included:
+    /// a segment's reach is rounded at its ends), and of every highway with room for the deck's shoulders.
+    /// </summary>
     private bool ClearOfRoads(Obb2 footprint)
     {
         var bounds = footprint.Bounds().Expand(5f);
@@ -390,7 +402,7 @@ public sealed partial class CityGenerator
             var roads = RoadsInBlock(bx, bz);
             foreach (var s in roads.Streets)
             {
-                if (s.Bounds.Overlaps(bounds) && footprint.IntersectsSegment(s.A, s.B, s.Width * 0.5f + 0.5f)) return false;
+                if (s.Bounds.Overlaps(bounds) && footprint.IntersectsSegment(s.A, s.B, s.Width * 0.5f + Config.StreetSetback - 0.05f)) return false;
             }
 
             foreach (var s in roads.Highways)

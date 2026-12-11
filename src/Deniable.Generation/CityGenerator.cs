@@ -38,7 +38,10 @@ public sealed partial class CityGenerator
         Heightfield = new Heightfield(config, worldSeed);
         Roads = new RoadNetwork(config, worldSeed, Districts, Heightfield);
         Terrain = new TerrainMap(config, Heightfield, Roads);
+        _groundCoverSeed = DeterministicHash.Hash(worldSeed, DeterministicHash.Salt.GroundCover);
     }
+
+    private readonly ulong _groundCoverSeed;
 
     public WorldConfig Config { get; }
 
@@ -84,6 +87,7 @@ public sealed partial class CityGenerator
     {
         var positions = new List<Vector3>();
         var normals = new List<Vector3>();
+        var covers = new List<GroundCover>();
         for (int k = 0; k < ground.Positions.Length; k += 3)
         {
             float low = MathF.Min(ground.Positions[k].Y, MathF.Min(ground.Positions[k + 1].Y, ground.Positions[k + 2].Y));
@@ -94,10 +98,11 @@ public sealed partial class CityGenerator
             {
                 positions.Add(ground.Positions[k + v]);
                 normals.Add(ground.Normals[k + v]);
+                covers.Add(ground.Covers[k + v]);
             }
         }
 
-        return positions.Count == 0 ? GroundMesh.Empty : new GroundMesh(positions.ToArray(), normals.ToArray());
+        return positions.Count == 0 ? GroundMesh.Empty : new GroundMesh(positions.ToArray(), normals.ToArray(), covers.ToArray());
     }
 
     /// <summary>The full plan for the column at chunk (cx, cz). Cached.</summary>
@@ -180,10 +185,7 @@ public sealed partial class CityGenerator
         // 2. Massing
         var parking = new List<ParkingSite>();
         var buildings = PlaceBuildings(cx, cz, parking);
-        foreach (var building in buildings)
-        {
-            blocks.Add(Block.FromFootprint(building.Footprint, building.BaseLow, building.Roof, BlockKind.Building));
-        }
+        foreach (var building in buildings) AddBuilding(blocks, building);
 
         AddParking(blocks, parking);
 
