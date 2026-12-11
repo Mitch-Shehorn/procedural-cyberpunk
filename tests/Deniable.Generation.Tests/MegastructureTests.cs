@@ -91,9 +91,10 @@ public static class MegastructureTests
         var seen = new HashSet<MegastructureKind>();
         foreach (ulong seed in Seeds)
         {
-            // (Landmarks are rare: look for them farther out.)
+            // (Landmarks are rare: look for them farther out; the corporate kinds want Corp Core, so look out 2 km.)
             var gen = new CityGenerator(Config, seed);
             seen.UnionWith(All(gen).Select(m => m.Kind));
+            seen.UnionWith(gen.MegastructuresNear(new Rect2(-2048f, -2048f, 2048f, 2048f)).Select(m => m.Kind));
             seen.UnionWith(gen.LandmarksNear(new Rect2(-4096f, -4096f, 4096f, 4096f)).Select(m => m.Kind));
         }
 

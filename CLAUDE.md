@@ -9,7 +9,7 @@ See README.md for setup and docs/design.md for the design direction.
 - `src/Deniable.Generation/`: the city generator. **No Godot types here, ever.** It must
   build and test without the Godot SDK, and may later run on a headless co-op server.
   `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
-  `.Infrastructure.cs` (terrain, streets, highways), `.Lots.cs` (lot field, conflict rule,
+  `.Infrastructure.cs` (terrain, streets, highways), `.Canals.cs` (canals, basins, bridges), `.Lots.cs` (lot field, conflict rule,
   buildings), `.Buildings.cs` (building forms), `.Parking.cs` (surface lots, garages), `.Places.cs` and `.PlaceKinds.cs` (places to find), `.Walls.cs` (retaining walls),
   `.Connectors.cs` (catwalks, stairs), `Entrances.cs`, `Megastructures.cs` (with `.Corp.cs` and `.Ruins.cs`) and `Landmarks.cs` (with `.Kinds.cs`); the ground mesh is `Ground.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
@@ -137,7 +137,7 @@ See README.md for setup and docs/design.md for the design direction.
   (`PlaceTests`).
   - Variants (`PlaceSite.Variant`, its own roll on `Salt.Places`; `EveryVariantAppears`): plazas
     have a monument (obelisk, twisted slab stack, giant statue or corporate monolith), a dry
-    fountain basin (water comes later), a grove, or (Corp Core) a giant screen; market halls a
+    fountain basin with water, a grove, or (Corp Core) a giant screen; market halls a
     pitched, sawtooth or lantern roof; construction sites are a frame or a pit (`PlaceSite.Hole`,
     dug out of the ground and walled like a parking lot, open toward the street, with stairs
     down); shrines a gate and house, a pagoda, a statue, or (the Slag) scrap; courtyards a tree, an
@@ -212,10 +212,25 @@ See README.md for setup and docs/design.md for the design direction.
     gates), `PowerStation` (Industrial), `Colossus` (Market), `Skyliner` (Slag). **Superblocks:** local
     streets whose straight node-to-node line passes within `StreetClaimMargin` of a landmark's site are
     left out (`RoadNetwork.LocalBlocked`, asked while planning each local street). A landmark's plan
-    reads only districts, the heightfield, arterials and highways, never local streets, so there is no
-    cycle; keep it that way. `LandmarksKeepTheStreetsOut` checks no paving crosses a site.
+    reads only districts, the heightfield, arterials and highways, never local streets or canals (which
+    give way to landmarks the same way), so there is no cycle; keep it that way. `LandmarksKeepTheStreetsOut` checks no paving crosses a site.
   - A column builds only the megastructures whose zones come within 16 m of it (`AddMegastructures`);
     `MegastructureBlocks` hands out a megastructure's blocks (the game's landmark layer uses it).
+- Canals (`RoadNetwork.Canal`, `CanalsNear`: `RoadClass.Canal` edges planned from coordinates on
+  `Salt.Canals`; geometry in `CityGenerator.Canals.cs`): a canal takes a local street's lattice edge (the
+  street there is left out) where its line's roll (`CanalLineChance`) and the waterfront noise
+  (threshold by district) allow, off high ground, away from arterials (its ends well away) and landmarks.
+  Water 9 to 15 m wide (`CanalWaterHalf`), `CanalDepth` deep, at a level `CanalDrop` under the lowest
+  ground along it (floored to a meter); a 2.4 m quay each side `CanalQuayRise` (0.9 m) over the water,
+  then a 0.6 m wall whose top follows the ground, railed; promenade paving and lamps along the top.
+  Nodes are straight joints (exactly two canals, same level and width, turn 0.45 rad or less: the pieces
+  run on, and share their crossings) or basins (walled squares at the highest level meeting, a weir
+  where a lower canal leaves). Streets meet canals at nodes: one that runs straight on across
+  (`RunsOnAcross`) is a bridge (`ThinStreetsOverCanals`: paving over canal ground 1 m thick, `AddBridge`:
+  soffit and railings; the walls under it drop below the slab and their parapets break); any other is
+  cut back until clear (`StopShortOfCanals`), and one that would meet an arterial over a canal is left
+  out. Canal ground is cut out of the ground mesh and kept clear by lots, entrances, highway pillars,
+  hives and corporate sites. `Water` is drawn, not solid, and rests on its bed. `CanalTests`.
 - Lots keep clear of every street's sidewalks, crossing streets included (`ClearOfRoads`:
   half width plus setback); a blocked lot first gets shallower, then narrower, keeping one end
   flush with its neighbor.
@@ -263,6 +278,8 @@ See README.md for setup and docs/design.md for the design direction.
 - `Main` shows `StartMenu` (seed text, `WorldSeeds.FromText`: letters and digits, case
   ignored), then builds a session (player, streamer, `LandmarkLayer`, HUD, `PauseMenu`, `Reporter`)
   and frees it on the way back.
+- Water uses its own shader (`ChunkMeshBuilder.WaterShader`: near black, glossy, rippled in world space);
+  the environment (`Main.BuildEnvironment`) has screen-space reflections and a little glow for it.
 - `LandmarkLayer` draws landmarks within 1.5 km past the loaded chunks: their big blocks as
   unshaded, fog-free silhouettes (darker than the fog, shrunk up to 25 cm so they hide inside the
   real chunks once loaded) and their high lights in their colors. Planning and building arrays run
@@ -299,7 +316,7 @@ See README.md for setup and docs/design.md for the design direction.
 - Planned next: vertical access (stair towers, doors, shafts) together with the undercity;
   then highway interchanges with on-ramps.
 - Places are gray boxes too: dressing (props, real signs, lights) will replace them. Next phase:
-  water (canals, fountains in the plazas). Landmarks could become climbable (the tower's pod, the
+  canal tunnels under hills and megastructures, locks at the weirs. Landmarks could become climbable (the tower's pod, the
   arena's stands); local streets end at a landmark's superblock (no ring road round it yet).
 - Buildings are solid (garages, construction sites and hive towers aside): most catwalks and rooftops are only reachable in noclip. Next:
   external stair towers and doors (vertical cores), then the validation pass.

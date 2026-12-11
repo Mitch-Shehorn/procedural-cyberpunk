@@ -179,10 +179,13 @@ public sealed partial class CityGenerator
         var reserved = entrances.SelectMany(e => e.ReservedCells()).ToHashSet();
 
         // 1. Infrastructure: the ground (with what is dug into it cut out), then the roads on it
-        var ground = BuildGround(cx, cz, entrances);
+        var canals = Roads.CanalsNear(nearby);
+        var ground = BuildGround(cx, cz, entrances, canals);
         var ownedRoads = new List<RoadSegment>();
         AddStreets(blocks, ownedRoads, chunk, streets);
+        ThinStreetsOverCanals(blocks, 0, canals);
         AddHighways(blocks, ownedRoads, chunk, highways, streets, reserved);
+        AddCanals(blocks, chunk, canals, streets);
 
         // 2. Massing
         var parking = new List<ParkingSite>();

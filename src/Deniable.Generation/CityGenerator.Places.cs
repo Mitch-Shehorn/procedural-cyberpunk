@@ -442,7 +442,8 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>
-    /// A fountain basin (dry for now): a low square rim, a pedestal in the middle with a bowl and a spout on it.
+    /// A fountain basin: a low square rim round a concrete floor holding water, a pedestal in the middle with a
+    /// bowl and a spout on it.
     /// Returns how far it reaches from its center.
     /// </summary>
     private float AddFountain(List<Block> blocks, Vector2 at, float yaw, Rng rng, bool large)
@@ -458,6 +459,9 @@ public sealed partial class CityGenerator
         Add(blocks, Local(basin, r - Wall, r, -r + Wall, r - Wall), bottom, rim, BlockKind.Monument, Concrete);
 
         float floor = high + PavingLift;
+        float inner = r - Wall;
+        Add(blocks, Local(basin, -inner, inner, -inner, inner), bottom, floor + 0.1f, BlockKind.Monument, Concrete);
+        Add(blocks, Local(basin, -inner, inner, -inner, inner), floor + 0.1f, rim - 0.15f, BlockKind.Water);
         float bowl = large ? 1.4f : 0.9f;
         Add(blocks, Local(basin, -0.5f, 0.5f, -0.5f, 0.5f), bottom, floor + 1.3f, BlockKind.Monument, Bronze);
         Add(blocks, Local(basin, -bowl, bowl, -bowl, bowl), floor + 1.3f, floor + 1.6f, BlockKind.Monument, Concrete);

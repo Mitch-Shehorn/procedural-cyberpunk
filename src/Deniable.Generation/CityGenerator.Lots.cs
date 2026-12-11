@@ -284,8 +284,7 @@ public sealed partial class CityGenerator
         var rect = Config.ChunkRect(bx, bz);
         var reach = rect.Expand(LotReach);
         var lots = new List<LotCandidate>();
-        foreach (var roadClass in new[] { RoadClass.Local, RoadClass.Arterial })
-        foreach (var edge in Roads.EdgesNear(reach, roadClass))
+        foreach (var edge in Roads.EdgesNear(reach, RoadClass.Local).Concat(Roads.EdgesNear(reach, RoadClass.Arterial)).Concat(Roads.CanalsNear(reach)))
         foreach (var lot in LotsAlong(edge))
         {
             if (lot.Footprint.Bounds().Overlaps(rect)) lots.Add(lot);
@@ -322,7 +321,7 @@ public sealed partial class CityGenerator
                 }
             }
 
-            if (free && UnderMegastructure(box)) free = false;
+            if (free && (UnderMegastructure(box) || OnCanal(box))) free = false;
             block.Free[k] = free ? (sbyte)1 : (sbyte)-1;
         }
 
@@ -384,7 +383,7 @@ public sealed partial class CityGenerator
             // for cars to turn at the ends of its ramps. Its own random stream, so the lots around
             // it keep their sizes.
             var garageRng = new Rng(Hash(edge.Id, Salt.Parking, side, index));
-            float garageChance = frontRank == ArterialFrontRank ? profile.GarageChance : profile.GarageChance * 0.3f;
+            float garageChance = edge.Class == RoadClass.Canal ? 0f : frontRank == ArterialFrontRank ? profile.GarageChance : profile.GarageChance * 0.3f;
             bool garage = garageRng.Chance(garageChance);
             float garageWidth = garageRng.Range(GarageLotWidthMin, GarageLotWidthMax);
             float garageDepth = garageRng.Range(GarageLotDepthMin, GarageLotDepthMax);
@@ -510,6 +509,7 @@ public sealed partial class CityGenerator
         var rect = Config.ChunkRect(bx, bz);
         var streets = Roads.EdgesNear(rect, RoadClass.Local)
             .Concat(Roads.EdgesNear(rect, RoadClass.Arterial))
+            .Concat(Roads.CanalsNear(rect))
             .SelectMany(e => e.Segments)
             .Where(s => s.Bounds.Overlaps(rect))
             .ToArray();
