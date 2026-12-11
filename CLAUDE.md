@@ -148,6 +148,9 @@ See README.md for setup and docs/design.md for the design direction.
     out, paved and lit). Front and back lots know each other (`LotCandidate.Partner`, `PartnerOf`)
     and decide without a cycle: a courtyard asks only whether its frontage lot survives and is not
     parking, a place slot or open ground; the frontage building asks whether its partner is a courtyard.
+  - Sports cages stand only where the ground falls 1.2 m or less (`SportsCageRelief`): the court is level
+    at the highest ground, on a `RetainingWall` base, with steps up from the gate where it stands above
+    the ground there (`SportsCourtsAreLevel`).
   - Construction sites: a ground floor slab with steps up from the gate, floors every 4 m on columns,
     switchback stairs at one end (each slab holed and railed over the flight arriving from below;
     20 cm risers on 25 cm treads), column stubs on top, a tower crane behind, hoardings with lit ads.
@@ -161,9 +164,14 @@ See README.md for setup and docs/design.md for the design direction.
   blocks centered in it (`AddMegastructures`); long blocks are built in pieces of at most 24 m so
   each column owns the part over it. The first kind is the **hive block** (Residential, chance 0.6
   per region whose middle is Residential): a slab 14 to 18 m deep and 110 to 180 m long, straight,
-  curved or bent, 12 to 22 floors of 4 m, on legs over the streets (underside at least
-  `HiveClearance`, 7.5 m, over the highest ground under each segment; legs only where clear of the
-  streets), floors stepping with the ground per segment. Galleries (1.6 m, railed) on both faces of
+  curved or bent, 12 to 22 floors of 4 m, floors stepping with the ground per segment, laid along the
+  nearest local street or square to it (`StreetHeadingNear`). It stands on two rows of blade piers
+  (`LayHiveLegs`, planned with the hive: about every 6.5 m, a leg that would stand on a street or its
+  sidewalk slides up to 6 m along its row, else is left out), a beam along each row and a deeper girder
+  where legs stand more than 12 m apart (beams and girders are `Ledge`, drawn from below; `Column` is
+  not). `BestHiveWindow` keeps the longest run of segments, at least 90 m, that no row spans more
+  than `HiveMaxSpan` (34 m) or overhangs more than 10 m; up to 16 tries per region. Underside at least
+  `HiveClearance` (9.5 m) over the highest ground under each segment, so girders clear streets by 7 m. Galleries (1.6 m, railed) on both faces of
   every floor, balcony fins on one; roof parapets, tanks, plant rooms, masts, a lit sign; billboards
   and pipes on the gable ends. Bends get bevel pieces like the roads (none where the bend would
   open less than a few centimeters). Where it fits clear of the streets, a separate stair tower
@@ -172,7 +180,7 @@ See README.md for setup and docs/design.md for the design direction.
   `Megastructure.Zones` (the slab, its galleries and an 8 m margin, per segment) are kept clear:
   lots there are never laid out (`LotsAlong`; a lot whose partner went stands alone), site cells there
   are not free (no undercity entrances) and catwalks do not cross them. `MegastructureTests` check
-  frequency, street clearance, nothing built underneath, and that every tower can be climbed.
+  frequency, street clearance, leg spans, nothing built underneath, and that every tower can be climbed.
 - Lots keep clear of every street's sidewalks, crossing streets included (`ClearOfRoads`:
   half width plus setback); a blocked lot first gets shallower, then narrower, keeping one end
   flush with its neighbor.

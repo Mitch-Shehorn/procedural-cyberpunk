@@ -52,6 +52,9 @@ public sealed class Megastructure
 
     public required IReadOnlyList<Obb2> Zones { get; init; }
 
+    /// <summary>The legs: in two rows under the body, laid out between the streets (see <see cref="HiveLeg"/>).</summary>
+    public IReadOnlyList<HiveLeg> Legs { get; init; } = Array.Empty<HiveLeg>();
+
     public int Segments => Spine.Length - 1;
 
     public float Roof(int segment) => FirstFloor[segment] + Floors * PlaceSite.LevelHeight;
@@ -62,6 +65,10 @@ public sealed class Megastructure
     /// <summary>Segment k's body, local X along the spine, local +Y (Z) to its left.</summary>
     public Obb2 Body(int segment) => Obb2.AlongSegment(Spine[segment], Spine[segment + 1], HalfDepth, 0f);
 }
+
+/// <summary>A hive leg: under segment <paramref name="Segment"/>, at <paramref name="X"/> along it (from its middle),
+/// in the row on side <paramref name="Side"/> (+1 left of the spine, -1 right).</summary>
+public readonly record struct HiveLeg(int Segment, float X, float Side);
 
 public sealed partial class CityGenerator
 {
@@ -74,14 +81,24 @@ public sealed partial class CityGenerator
     /// <summary>...its first floor's slab is this thick...</summary>
     public const float HiveSlab = 0.4f;
 
-    /// <summary>...and its underside clears the highest street or ground under it by this much.</summary>
-    public const float HiveClearance = 7.5f;
+    /// <summary>...and its underside clears the highest street or ground under it by this much (the girders
+    /// carrying it over a street hang <see cref="HiveGirderDepth"/> below that).</summary>
+    public const float HiveClearance = 9.5f;
+
+    /// <summary>Legs: blade piers across the rows, this far in from the body's faces, about this far apart along them.</summary>
+    public const float HiveLegInset = 2.2f, HiveLegSpacing = 6.5f, HiveLegHalfX = 0.9f, HiveLegHalfY = 1.2f;
+
+    /// <summary>A beam runs under each row of legs; where legs stand far apart (a street between) a deeper girder.</summary>
+    public const float HiveBeamDepth = 1.2f, HiveGirderDepth = 2.4f, HiveGirderSpan = 12f;
+
+    /// <summary>Longest a hive may reach between legs along a row (over the widest street), and past the last leg at an end.</summary>
+    public const float HiveMaxSpan = 34f, HiveMaxOverhang = 10f;
 
     /// <summary>Hive shapes.</summary>
     public const byte StraightHive = 0, CurvedHive = 1, BentHive = 2;
 
     /// <summary>Chance a region whose middle is Residential gets a hive block.</summary>
-    private const float HiveChance = 0.6f;
+    private const float HiveChance = 0.8f;
 
     /// <summary>Ground kept clear round a hive block beyond its galleries.</summary>
     private const float HiveMargin = 8f;
@@ -184,13 +201,16 @@ public sealed partial class CityGenerator
         if (!rng.Chance(HiveChance)) return null;
 
         var region = new Rect2(r * MegaRegionSize, s * MegaRegionSize, (r + 1) * MegaRegionSize, (s + 1) * MegaRegionSize);
-        for (int attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < HiveAttempts; attempt++)
         {
-            var center = new Vector2(region.MinX + MegaRegionSize * rng.Range(0.35f, 0.65f), region.MinZ + MegaRegionSize * rng.Range(0.35f, 0.65f));
+            var center = new Vector2(region.MinX + MegaRegionSize * rng.Range(0.3f, 0.7f), region.MinZ + MegaRegionSize * rng.Range(0.3f, 0.7f));
             byte shape = (byte)rng.Range(0, 3);
             float length = rng.Range(110f, 180f);
             float halfDepth = rng.Range(7f, 9f);
-            float yaw = rng.Range(0f, MathF.PI);
+
+            // Along the nearest local street or square to it, so the rows of legs run between the streets and
+            // cross them rather than running down one.
+            float yaw = StreetHeadingNear(center) + (rng.Chance(0.5f) ? 0f : MathF.PI * 0.5f) + rng.Range(-0.06f, 0.06f);
             float turn = shape switch
             {
                 CurvedHive => rng.Range(0.7f, 1.4f) * (rng.Chance(0.5f) ? 1f : -1f),
@@ -202,10 +222,39 @@ public sealed partial class CityGenerator
 
             if (Districts.GetDistrict(center.X, center.Y) != DistrictType.Residential) continue;
             var spine = HiveSpine(center, yaw, length, shape, turn);
-            if (TryHive(region, spine, halfDepth, floors, shape, towerSide, Hash(WorldSeed, Salt.Megastructures, r, s, attempt)) is { } hive) return hive;
+            var legs = LayHiveLegs(region, spine, halfDepth);
+            if (BestHiveWindow(spine, legs) is not { } window) continue;
+            var part = spine[window.Start..(window.End + 1)];
+            var partLegs = legs.Where(l => l.Segment >= window.Start && l.Segment < window.End).Select(l => l with { Segment = l.Segment - window.Start }).ToList();
+            if (TryHive(region, part, partLegs, halfDepth, floors, shape, towerSide, Hash(WorldSeed, Salt.Megastructures, r, s, attempt)) is { } hive) return hive;
         }
 
         return null;
+    }
+
+    /// <summary>Tries at a hive per region: most are turned down for a row of legs that would run along a street.</summary>
+    private const int HiveAttempts = 16;
+
+    /// <summary>The heading of the local street passing nearest <paramref name="p"/> (0 where there is none).</summary>
+    private float StreetHeadingNear(Vector2 p)
+    {
+        float best = float.MaxValue, heading = 0f;
+        foreach (var e in Roads.EdgesNear(new Rect2(p.X - 60f, p.Y - 60f, p.X + 60f, p.Y + 60f), RoadClass.Local))
+        foreach (var sg in e.Segments)
+        {
+            var d = sg.B - sg.A;
+            float len2 = d.LengthSquared();
+            if (len2 < 1e-4f) continue;
+            float t = Math.Clamp(Vector2.Dot(p - sg.A, d) / len2, 0f, 1f);
+            float dist = Vector2.DistanceSquared(p, sg.A + d * t);
+            if (dist < best)
+            {
+                best = dist;
+                heading = MathF.Atan2(d.Y, d.X);
+            }
+        }
+
+        return heading;
     }
 
     /// <summary>A hive's spine: segments about 18 m long; a curve turns a little at every joint, a bend once in the middle.</summary>
@@ -236,7 +285,7 @@ public sealed partial class CityGenerator
         return points;
     }
 
-    private Megastructure? TryHive(Rect2 region, Vector2[] spine, float halfDepth, int floors, byte shape, float towerSide, ulong id)
+    private Megastructure? TryHive(Rect2 region, Vector2[] spine, List<HiveLeg> legs, float halfDepth, int floors, byte shape, float towerSide, ulong id)
     {
         int n = spine.Length - 1;
         var zones = new List<Obb2>();
@@ -287,6 +336,7 @@ public sealed partial class CityGenerator
             Floors = floors,
             FirstFloor = first,
             Zones = zones,
+            Legs = legs,
         };
 
         return PlaceTower(hive, region, towerSide) ?? hive;
@@ -340,11 +390,127 @@ public sealed partial class CityGenerator
                 Floors = hive.Floors,
                 FirstFloor = hive.FirstFloor,
                 Zones = zones,
+                Legs = hive.Legs,
                 Tower = tower,
                 TowerSegment = k,
                 TowerSide = side,
                 TowerLevels = levels.ToArray(),
             };
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Legs for a hive: two rows of blade piers about <see cref="HiveLegSpacing"/> apart. A leg that would stand on a
+    /// street (or its sidewalk) slides along its row, up to 6 m, until clear, so legs gather at the street edges; one
+    /// that cannot is left out (<see cref="BestHiveWindow"/> keeps only stretches the legs carry).
+    /// </summary>
+    private List<HiveLeg> LayHiveLegs(Rect2 region, Vector2[] spine, float halfDepth)
+    {
+        // The street segments near each body segment, with how far a leg must keep from their centerlines.
+        var min = spine[0];
+        var max = spine[0];
+        foreach (var p in spine)
+        {
+            min = Vector2.Min(min, p);
+            max = Vector2.Max(max, p);
+        }
+
+        var area = new Rect2(min.X - 40f, min.Y - 40f, max.X + 40f, max.Y + 40f);
+        var streets = Roads.EdgesNear(area, RoadClass.Local);
+        streets.AddRange(Roads.EdgesNear(area, RoadClass.Arterial));
+        int n = spine.Length - 1;
+        var near = new List<(Vector2 A, Vector2 B, float Keep)>[n];
+        for (int k = 0; k < n; k++)
+        {
+            var body = Obb2.AlongSegment(spine[k], spine[k + 1], halfDepth, 0f);
+            near[k] = new List<(Vector2, Vector2, float)>();
+            foreach (var e in streets)
+            {
+                float keep = e.Width * 0.5f + Config.StreetSetback + 0.3f;
+                foreach (var sg in e.Segments)
+                {
+                    if (body.IntersectsSegment(sg.A, sg.B, keep + 0.5f)) near[k].Add((sg.A, sg.B, keep));
+                }
+            }
+        }
+
+        var legs = new List<HiveLeg>();
+        foreach (float side in new[] { 1f, -1f })
+        {
+            float y = side * (halfDepth - HiveLegInset);
+            for (int k = 0; k < n; k++)
+            {
+                var body = Obb2.AlongSegment(spine[k], spine[k + 1], halfDepth, 0f);
+                float hx = body.HalfExtents.X;
+                int count = Math.Max(2, (int)MathF.Round((hx * 2f - 4f) / HiveLegSpacing) + 1);
+                var placed = new List<float>();
+                for (int i = 0; i < count; i++)
+                {
+                    float target = -hx + 2f + (hx * 2f - 4f) * i / (count - 1);
+                    for (int t = 0; t <= 16; t++)
+                    {
+                        float x = target + (t % 2 == 0 ? 1f : -1f) * ((t + 1) / 2) * 0.75f;
+                        if (x < -hx + 1f || x > hx - 1f || placed.Any(p => MathF.Abs(p - x) < 3f)) continue;
+                        var leg = Local(body, x - HiveLegHalfX, x + HiveLegHalfX, y - HiveLegHalfY, y + HiveLegHalfY);
+                        bool onStreet = false;
+                        foreach (var (a, b, keep) in near[k])
+                        {
+                            if (leg.IntersectsSegment(a, b, keep))
+                            {
+                                onStreet = true;
+                                break;
+                            }
+                        }
+
+                        if (onStreet) continue;
+                        placed.Add(x);
+                        legs.Add(new HiveLeg(k, x, side));
+                        break;
+                    }
+                }
+            }
+        }
+
+        return legs;
+    }
+
+    /// <summary>Shortest a hive is kept when its ends are cut back to where legs carry it.</summary>
+    private const float HiveMinLength = 90f;
+
+    /// <summary>
+    /// The longest run of segments [Start, End) at least <see cref="HiveMinLength"/> long that the legs carry: along
+    /// each row no span longer than <see cref="HiveMaxSpan"/> and no end reaching past its last leg by more than
+    /// <see cref="HiveMaxOverhang"/>. A row of legs running down a street fails everywhere.
+    /// </summary>
+    private static (int Start, int End)? BestHiveWindow(Vector2[] spine, List<HiveLeg> legs)
+    {
+        int n = spine.Length - 1;
+        var at = new float[n + 1];
+        for (int k = 0; k < n; k++) at[k + 1] = at[k] + Vector2.Distance(spine[k], spine[k + 1]);
+
+        for (int size = n; size >= 1; size--)
+        for (int a = 0; a + size <= n; a++)
+        {
+            int b = a + size;
+            if (at[b] - at[a] < HiveMinLength) return null;
+            bool carried = true;
+            foreach (float side in new[] { 1f, -1f })
+            {
+                var row = legs.Where(l => l.Side == side && l.Segment >= a && l.Segment < b)
+                    .Select(l => at[l.Segment] + Vector2.Distance(spine[l.Segment], spine[l.Segment + 1]) * 0.5f + l.X)
+                    .OrderBy(x => x).ToList();
+                if (row.Count == 0 || row[0] - at[a] > HiveMaxOverhang || at[b] - row[^1] > HiveMaxOverhang) carried = false;
+                for (int i = 1; carried && i < row.Count; i++)
+                {
+                    if (row[i] - row[i - 1] > HiveMaxSpan) carried = false;
+                }
+
+                if (!carried) break;
+            }
+
+            if (carried) return (a, b);
         }
 
         return null;
@@ -368,9 +534,6 @@ public sealed partial class CityGenerator
         int n = m.Segments;
         float hd = m.HalfDepth, outer = hd + HiveGallery;
         byte shade = (byte)rng.Range(0, 4);
-        var streets = Roads.EdgesNear(BoundsOf(m.Zones).Expand(30f), RoadClass.Local);
-        streets.AddRange(Roads.EdgesNear(BoundsOf(m.Zones).Expand(30f), RoadClass.Arterial));
-
         // The bridge from the tower to its segment's gallery, in that segment's frame: where it lands along it.
         float bridgeAt = float.NaN;
         if (m.Tower is { } t)
@@ -393,21 +556,42 @@ public sealed partial class CityGenerator
             float startTurn = k > 0 ? Turn(m.Spine[k - 1], m.Spine[k], m.Spine[k + 1]) : 0f;
             float endTurn = k + 1 < n ? Turn(m.Spine[k], m.Spine[k + 1], m.Spine[k + 2]) : 0f;
 
-            // Legs, in two rows, where they stand clear of the streets.
-            int spans = Math.Max(1, (int)MathF.Round((hx * 2f - 6f) / 9f));
-            for (int i = 0; i <= spans; i++)
-            foreach (float y in new[] { -(hd - 2.5f), hd - 2.5f })
+            // The structure: per row, its legs (blade piers), a beam along the row on top of them, and where legs
+            // stand far apart (a street between) a deeper girder. Beams run on through a bend to meet the next
+            // segment's, unless that one stands at another height.
+            foreach (float side in new[] { 1f, -1f })
             {
-                float x = -hx + 3f + (hx * 2f - 6f) * i / spans;
-                var leg = Local(body, x - 0.8f, x + 0.8f, y - 0.8f, y + 0.8f);
-                if (streets.Any(e => e.Segments.Any(sg => leg.IntersectsSegment(sg.A, sg.B, e.Width * 0.5f + Config.StreetSetback + 0.5f)))) continue;
-                Add(blocks, leg, Terrain.RangeUnder(leg).Low - FoundationDepth, under, BlockKind.Column);
+                float y = side * (hd - HiveLegInset), y0 = y - HiveLegHalfY, y1 = y + HiveLegHalfY;
+                var xs = m.Legs.Where(l => l.Segment == k && l.Side == side).Select(l => l.X).OrderBy(x => x).ToList();
+                foreach (float x in xs)
+                {
+                    var leg = Local(body, x - HiveLegHalfX, x + HiveLegHalfX, y0 + 0.05f, y1 - 0.05f);
+                    Add(blocks, leg, Terrain.RangeUnder(leg).Low - FoundationDepth, under - HiveBeamDepth + 0.01f, BlockKind.Column);
+                }
+
+                float reachOut = MathF.Abs(y) + HiveLegHalfY;
+                float x0 = -hx - (k > 0 && m.FirstFloor[k - 1] == m.FirstFloor[k] ? reachOut * MathF.Tan(MathF.Abs(startTurn) * 0.5f) : 0f);
+                float x1 = hx + (k + 1 < n && m.FirstFloor[k + 1] == m.FirstFloor[k] ? reachOut * MathF.Tan(MathF.Abs(endTurn) * 0.5f) : 0f);
+                Add(blocks, Local(body, x0, x1, y0, y1), under - HiveBeamDepth, under, BlockKind.Ledge);
+
+                var stops = new List<float> { x0 };
+                stops.AddRange(xs);
+                stops.Add(x1);
+                for (int i = 1; i < stops.Count; i++)
+                {
+                    bool end = i == 1 || i == stops.Count - 1;
+                    if (stops[i] - stops[i - 1] <= (end ? HiveGirderSpan * 0.5f : HiveGirderSpan)) continue;
+                    // (Its ends a few centimeters inside the legs, not in the plane of their faces.)
+                    float g0 = i == 1 ? stops[0] : stops[i - 1] - HiveLegHalfX + 0.05f, g1 = i == stops.Count - 1 ? stops[i] : stops[i] + HiveLegHalfX - 0.05f;
+                    Add(blocks, Local(body, g0, g1, y0 + 0.15f, y1 - 0.15f), under - HiveGirderDepth, under - HiveBeamDepth + 0.01f, BlockKind.Ledge);
+                }
             }
 
-            // Lights under the body.
+            // Lights under the body, between the rows.
+            float lit = hd - HiveLegInset - HiveLegHalfY - 0.4f;
             for (float x = -hx + 4f; x <= hx - 3.9f; x += 8f)
             {
-                Add(blocks, Local(body, x - 0.1f, x + 0.1f, -hd + 1f, hd - 1f), under - 0.1f, under - 0.02f, BlockKind.Sign, ColdLight);
+                Add(blocks, Local(body, x - 0.1f, x + 0.1f, -lit, lit), under - 0.1f, under - 0.02f, BlockKind.Sign, ColdLight);
             }
 
             // Galleries on both faces, every floor.

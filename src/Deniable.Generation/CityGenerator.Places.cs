@@ -68,7 +68,7 @@ public sealed partial class CityGenerator
                 PlaceKind.ContainerYard => h.X >= 13f && h.Y >= 9f,
                 PlaceKind.Junkyard => h.X >= 4.5f && h.Y >= 4.5f,
                 PlaceKind.Shrine => h.X >= 3f && h.Y >= 4.6f,
-                PlaceKind.SportsCage => h.X >= 6.5f && h.Y >= 6.5f,
+                PlaceKind.SportsCage => h.X >= 6.5f && h.Y >= 6.5f && high - low <= SportsCageRelief,
                 PlaceKind.Gardens => h.X >= 4.5f && h.Y >= 5f,
                 PlaceKind.NightMarket => h.X >= 3.8f && h.Y >= 6f,
                 PlaceKind.Substation => h.X >= 7f && h.Y >= 7.5f,
@@ -593,11 +593,11 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A concrete bench whose seat faces along its local +Y, with a backrest behind it.</summary>
-    private void AddBench(List<Block> blocks, Vector2 at, float yaw)
+    private void AddBench(List<Block> blocks, Vector2 at, float yaw, float? floor = null)
     {
         var seat = new Obb2(at, new Vector2(0.9f, 0.22f), yaw);
         var (low, high) = Terrain.RangeUnder(seat);
-        float top = high + PavingLift + 0.45f;
+        float top = (floor ?? high + PavingLift) + 0.45f;
         Add(blocks, seat, low - 0.15f, top, BlockKind.Monument, Concrete);
         Add(blocks, new Obb2(seat.ToWorld(new Vector2(0f, -0.28f)), new Vector2(0.85f, 0.06f), yaw), low - 0.15f, top + 0.45f, BlockKind.Monument, Concrete);
     }

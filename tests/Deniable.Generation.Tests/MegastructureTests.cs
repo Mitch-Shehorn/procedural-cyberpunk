@@ -79,7 +79,7 @@ public static class MegastructureTests
                     {
                         if (!p.Footprint.Overlaps(footprint, tolerance: 0f)) continue;
                         float street = footprint.Corners().Append(footprint.Center).Max(q => gen.Roads.StreetHeight(q));
-                        Assert.True(b.Kind != BlockKind.Column, $"seed {seed}: a hive leg at {b.Footprint.Center} stands on a {p.Kind}");
+                        Assert.True(b.Kind != BlockKind.Column || b.Bounds.Min.Y > street, $"seed {seed}: a hive leg at {b.Footprint.Center} stands on a {p.Kind}");
                         Assert.True(b.Bounds.Min.Y >= street + 7f,
                             $"seed {seed}: a {b.Kind} of a hive at {b.Footprint.Center} hangs {b.Bounds.Min.Y - street:F1} m over a {p.Kind}");
                         spans++;
@@ -90,6 +90,60 @@ public static class MegastructureTests
         }
 
         Assert.True(spans > 0, "no hive spans a street at all");
+    }
+
+    [Test]
+    public static void HiveBlocksStandOnEnoughLegs()
+    {
+        // Along each row of legs, measured along the spine: no span longer than the widest street needs, no end
+        // reaching far past its last leg, and legs about every 6.5 m where nothing is in the way.
+        int hives = 0;
+        foreach (ulong seed in new ulong[] { 1337, 2026 })
+        {
+            var gen = new CityGenerator(Config, seed);
+            foreach (var m in Hives(gen, 10))
+            {
+                hives++;
+                var at = new float[m.Spine.Length];
+                for (int k = 0; k + 1 < m.Spine.Length; k++) at[k + 1] = at[k] + Vector2.Distance(m.Spine[k], m.Spine[k + 1]);
+                var legs = new List<Block>();
+                var seen = new HashSet<Vector2>();
+                foreach (var p in m.Spine)
+                foreach (var b in BlocksAround(gen, p))
+                {
+                    if (b.Kind != BlockKind.Column || !m.Zones.Any(z => z.Contains(b.Footprint.Center))) continue;
+                    if (b.Bounds.Min.Y > gen.Terrain.SurfaceAt(b.Footprint.Center) || !seen.Add(b.Footprint.Center)) continue;
+                    if (b.Bounds.Max.Y < m.FirstFloor.Min() - CityGenerator.HiveBeamDepth - 1f) continue;   // only legs reach up to the beams (lamps and poles do not)
+                    legs.Add(b);
+                }
+
+                foreach (float side in new[] { 1f, -1f })
+                {
+                    var row = new List<float>();
+                    foreach (var leg in legs)
+                    {
+                        int k = Enumerable.Range(0, m.Segments).OrderBy(i => MathF.Abs(m.Body(i).ToLocal(leg.Footprint.Center).X) > m.Body(i).HalfExtents.X ? 1 : 0)
+                            .ThenBy(i => MathF.Abs(m.Body(i).ToLocal(leg.Footprint.Center).Y)).First();
+                        var local = m.Body(k).ToLocal(leg.Footprint.Center);
+                        if (MathF.Sign(local.Y) != side) continue;
+                        row.Add(at[k] + m.Body(k).HalfExtents.X + local.X);
+                    }
+
+                    row.Sort();
+                    float length = at[^1];
+                    Assert.True(row.Count >= length / 12f, $"seed {seed}: the hive at {m.Spine[0]} has only {row.Count} legs in a {length:F0} m row");
+                    Assert.True(row[0] <= CityGenerator.HiveMaxOverhang + 0.5f && length - row[^1] <= CityGenerator.HiveMaxOverhang + 0.5f,
+                        $"seed {seed}: the hive at {m.Spine[0]} reaches {MathF.Max(row[0], length - row[^1]):F1} m past its last leg");
+                    for (int i = 1; i < row.Count; i++)
+                    {
+                        Assert.True(row[i] - row[i - 1] <= CityGenerator.HiveMaxSpan + 0.5f,
+                            $"seed {seed}: the hive at {m.Spine[0]} spans {row[i] - row[i - 1]:F1} m between legs");
+                    }
+                }
+            }
+        }
+
+        Assert.True(hives >= 4, $"only {hives} hives to check");
     }
 
     [Test]
