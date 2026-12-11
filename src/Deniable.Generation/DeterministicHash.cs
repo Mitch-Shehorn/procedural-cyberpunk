@@ -59,5 +59,6 @@ public static class DeterministicHash
         public const long Corporate = 22;
         public const long Ruins = 23;
         public const long Landmarks = 24;
+        public const long Canals = 25;
     }
 }

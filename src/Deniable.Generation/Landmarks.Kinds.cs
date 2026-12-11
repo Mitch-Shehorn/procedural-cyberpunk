@@ -432,6 +432,7 @@ public sealed partial class CityGenerator
             float sink = rng.Range(1f, 3.5f);
             int slices = Math.Max(1, (int)MathF.Round((u1 - u0) / Slice));
             float len = (u1 - u0) / slices;
+            var layerBottoms = new List<float>();
             for (int k = 0; k < slices; k++)
             {
                 float x0 = u0 - mid + k * len, x1 = x0 + len;
@@ -440,6 +441,7 @@ public sealed partial class CityGenerator
                 int layers = broken ? profile.Length - rng.Range(1, 4) : profile.Length;
                 var slab = Local(frame, x0, x1, -profile[3] * t, profile[3] * t);
                 float bottom = Terrain.RangeUnder(slab).Low - sink - 2f;
+                layerBottoms.Add(bottom);
                 int top = 0;
                 for (int l = 0; l < layers; l++)
                 {
@@ -498,7 +500,16 @@ public sealed partial class CityGenerator
                 float side = rng.Chance(0.5f) ? 1f : -1f;
                 float t = Taper(x + mid), w = profile[0] * t;
                 var shack = Local(frame, x - 1.6f, x + 1.6f, side > 0f ? w : -w - 3f, side > 0f ? w + 3f : -w);
-                Stand(blocks, shack, 2.6f, BlockKind.Shack, (byte)rng.Range(0, 6));
+                // Its roof clear of the hull's decks overhanging it (never in the plane of one).
+                var (low, high) = Terrain.RangeUnder(shack);
+                float roof = high + PavingLift + 2.6f;
+                foreach (float b in layerBottoms)
+                for (int l = 0; l <= profile.Length; l++)
+                {
+                    if (MathF.Abs(roof - (b + l * Layer)) < 0.05f) roof = b + l * Layer - 0.1f;
+                }
+
+                Add(blocks, shack, low - 0.15f, roof, BlockKind.Shack, (byte)rng.Range(0, 6));
             }
         }
 

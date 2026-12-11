@@ -105,6 +105,9 @@ public enum BlockKind
     /// <summary>Painted machinery: transformers, truck cabs, vending machines, an excavator's tracks. <see cref="Block.Style"/>:
     /// 0 utility green, 1 dark gray, 2 white, 3 red, 4 blue, 5 yellow.</summary>
     Machine,
+
+    /// <summary>Water: canals and fountains. Drawn (dark and glossy) but not solid; it rests on a bed.</summary>
+    Water,
 }
 
 /// <summary>Which way a ramp climbs. A ramp is a wedge inside its bounding box.</summary>
@@ -221,5 +224,5 @@ public static class BlockKinds
     public static bool RestsOnGround(BlockKind kind) => kind is BlockKind.Ground or BlockKind.Road or BlockKind.Sidewalk
         or BlockKind.ParkingLot or BlockKind.ParkingMarking or BlockKind.Stairs or BlockKind.RetainingWall or BlockKind.Median
         or BlockKind.Lane or BlockKind.Rubble or BlockKind.Fence or BlockKind.Column or BlockKind.Shed or BlockKind.Stack or BlockKind.Tank
-        or BlockKind.Paving or BlockKind.Wreck or BlockKind.Stall;
+        or BlockKind.Paving or BlockKind.Wreck or BlockKind.Stall or BlockKind.Water;
 }

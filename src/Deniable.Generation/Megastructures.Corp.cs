@@ -66,8 +66,7 @@ public sealed partial class CityGenerator
     private List<(Vector2 A, Vector2 B, float Keep)> KeepFrom(Rect2 area)
     {
         var near = new List<(Vector2, Vector2, float)>();
-        foreach (var cls in new[] { RoadClass.Local, RoadClass.Arterial })
-        foreach (var e in Roads.EdgesNear(area, cls))
+        foreach (var e in Roads.EdgesNear(area, RoadClass.Local).Concat(Roads.EdgesNear(area, RoadClass.Arterial)).Concat(Roads.CanalsNear(area)))
         foreach (var sg in e.Segments)
         {
             near.Add((sg.A, sg.B, e.Width * 0.5f + Config.StreetSetback));

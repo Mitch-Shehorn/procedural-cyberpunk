@@ -127,6 +127,17 @@ public partial class Main : Node3D
             FogLightColor = new Color(0.12f, 0.08f, 0.18f),
             FogDensity = 0.004f,
             TonemapMode = Godot.Environment.ToneMapper.Filmic,
+            // Screen-space reflections: the canals mirror the lights along them.
+            SsrEnabled = true,
+            SsrMaxSteps = 64,
+            SsrFadeIn = 0.15f,
+            SsrFadeOut = 2f,
+            SsrDepthTolerance = 0.2f,
+            // A little bloom, so neon and its reflections glow.
+            GlowEnabled = true,
+            GlowIntensity = 0.6f,
+            GlowBloom = 0.05f,
+            GlowHdrThreshold = 1.1f,
         };
 
         return new WorldEnvironment { Name = "Environment", Environment = environment };

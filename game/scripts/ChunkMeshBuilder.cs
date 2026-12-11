@@ -42,7 +42,7 @@ public readonly record struct ChunkSurface(BlockKind Kind, DistrictType District
 /// </summary>
 public static class ChunkMeshBuilder
 {
-    private static readonly Dictionary<(BlockKind, DistrictType, byte), StandardMaterial3D> Materials = new();
+    private static readonly Dictionary<(BlockKind, DistrictType, byte), Material> Materials = new();
 
     /// <summary>Builds the chunk's triangles. Thread-safe: touches no engine objects and no shared state.</summary>
     public static ChunkMesh Prepare(ChunkData data)
@@ -276,7 +276,7 @@ public static class ChunkMeshBuilder
     private static bool IsSolidOnly(BlockKind kind) => kind is BlockKind.Ramp or BlockKind.EntranceStairs;
 
     /// <summary>Drawn but not solid: the steps over a staircase's slope.</summary>
-    private static bool IsDrawnOnly(BlockKind kind) => kind is BlockKind.Stairs;
+    private static bool IsDrawnOnly(BlockKind kind) => kind is BlockKind.Stairs or BlockKind.Water;
 
     /// <summary>
     /// Kinds that always lie on the ground or on paving: their undersides can never be seen or
@@ -322,10 +322,58 @@ public static class ChunkMeshBuilder
         _ => new Color(0.5f, 0.5f, 0.5f),
     };
 
-    private static StandardMaterial3D MaterialFor(BlockKind kind, DistrictType district, byte style)
+    /// <summary>
+    /// Canal and fountain water: nearly black, glossy, with small ripples drifting over it, so the
+    /// city's lights (reflected by the environment's screen-space reflections) shimmer in it.
+    /// Only the surface ripples; the sides of a water block stay as they are.
+    /// </summary>
+    private const string WaterShader = @"
+shader_type spatial;
+render_mode cull_back;
+
+uniform vec3 deep : source_color = vec3(0.015, 0.03, 0.04);
+
+void wave(vec2 p, vec2 dir, float k, float speed, float t, out vec2 slope)
+{
+    float phase = dot(p, dir) * k + t * speed;
+    slope = dir * k * cos(phase);
+}
+
+void fragment()
+{
+    vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    vec3 worldNormal = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+    ALBEDO = deep;
+    METALLIC = 0.0;
+    SPECULAR = 0.7;
+    ROUGHNESS = 0.04;
+    if (worldNormal.y > 0.9)
+    {
+        vec2 p = world.xz;
+        float t = TIME;
+        vec2 s1; vec2 s2; vec2 s3; vec2 s4;
+        wave(p, normalize(vec2(1.0, 0.3)), 1.1, 1.3, t, s1);
+        wave(p, normalize(vec2(-0.4, 1.0)), 1.7, 1.7, t, s2);
+        wave(p, normalize(vec2(0.8, -0.7)), 3.1, 2.4, t, s3);
+        wave(p, normalize(vec2(-1.0, -0.2)), 5.3, 3.1, t, s4);
+        vec2 slope = s1 * 0.018 + s2 * 0.012 + s3 * 0.006 + s4 * 0.003;
+        vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+        NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+    }
+}
+";
+
+    private static Material MaterialFor(BlockKind kind, DistrictType district, byte style)
     {
         var key = MaterialKey(kind, district, style);
         if (Materials.TryGetValue(key, out var existing)) return existing;
+
+        if (kind == BlockKind.Water)
+        {
+            var water = new ShaderMaterial { Shader = new Shader { Code = WaterShader } };
+            Materials[key] = water;
+            return water;
+        }
 
         var material = new StandardMaterial3D
         {
@@ -452,6 +500,7 @@ public static class ChunkMeshBuilder
         BlockKind.Machine => MachineColors[style % MachineColors.Length],
         BlockKind.Roof => style == 0 ? new Color(0.3f, 0.32f, 0.34f) : new Color(0.36f, 0.24f, 0.18f),
         BlockKind.Sign => NeonColors[style % NeonColors.Length],
+        BlockKind.Water => new Color(0.015f, 0.03f, 0.04f),
         BlockKind.Awning => AwningColors[style % AwningColors.Length],
         BlockKind.Shack => ShackColors[style % ShackColors.Length],
         BlockKind.Container => ContainerColors[style % ContainerColors.Length],

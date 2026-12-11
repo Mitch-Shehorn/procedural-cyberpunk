@@ -31,7 +31,7 @@ public sealed partial class CityGenerator
     /// out. Those are worked out from the lot field and the entrances, which every column agrees
     /// on, never from a neighbor's output, so the ground meets across chunk borders exactly.
     /// </summary>
-    private GroundMesh BuildGround(int cx, int cz, List<Entrance> entrances)
+    private GroundMesh BuildGround(int cx, int cz, List<Entrance> entrances, List<RoadEdge> canals)
     {
         var chunk = Config.ChunkRect(cx, cz);
         var holes = new List<Obb2>();
@@ -50,6 +50,12 @@ public sealed partial class CityGenerator
         {
             var pit = PitHole(e);
             if (pit.Bounds().Overlaps(chunk)) holes.Add(pit);
+        }
+
+        foreach (var canal in canals)
+        foreach (var dug in CanalGround(canal))
+        {
+            if (dug.Bounds().Overlaps(chunk)) holes.Add(dug);
         }
 
         return GroundBuilder.Build(chunk, Config.GroundGridSpacing, Terrain.SurfaceAt, GroundCoverAt, holes, covers);
@@ -227,7 +233,7 @@ public sealed partial class CityGenerator
                 if (segment.Index % 2 != 0) continue;
 
                 var foot = segment.Midpoint;
-                if (InStreet(foot) || reserved.Contains(Terrain.CellAt(foot.X, foot.Y))) continue;
+                if (InStreet(foot) || reserved.Contains(Terrain.CellAt(foot.X, foot.Y)) || OnCanal(new Obb2(foot, new Vector2(2f), 0f))) continue;
 
                 var pillar = new Obb2(foot, new Vector2(1f, 1f), MathF.Atan2(segment.B.Y - segment.A.Y, segment.B.X - segment.A.X));
                 float underside = deckHeight(foot) - HighwayDeckThickness;

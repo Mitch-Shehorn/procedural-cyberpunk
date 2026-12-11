@@ -431,6 +431,7 @@ public sealed partial class CityGenerator
         var order = Enumerable.Range(0, n).OrderBy(k => MathF.Abs(k - (n - 1) * 0.5f)).ThenBy(k => k);
         var streets = Roads.EdgesNear(region.Expand(30f), RoadClass.Local);
         streets.AddRange(Roads.EdgesNear(region.Expand(30f), RoadClass.Arterial));
+        streets.AddRange(Roads.CanalsNear(region.Expand(30f)));
 
         foreach (int k in order)
         {
@@ -498,6 +499,7 @@ public sealed partial class CityGenerator
         var area = new Rect2(min.X - 40f, min.Y - 40f, max.X + 40f, max.Y + 40f);
         var streets = Roads.EdgesNear(area, RoadClass.Local);
         streets.AddRange(Roads.EdgesNear(area, RoadClass.Arterial));
+        streets.AddRange(Roads.CanalsNear(area));
         int n = spine.Length - 1;
         var near = new List<(Vector2 A, Vector2 B, float Keep)>[n];
         for (int k = 0; k < n; k++)

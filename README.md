@@ -118,7 +118,10 @@ connections first, then cut into bands:
    Slag has ruined towers in a wood. Rarer still, landmarks to navigate by take whole
    superblocks (the local streets there are left out): broadcast towers, arenas, power
    stations, a colossus, crashed skyliners. The game draws them from 1.5 km away as
-   silhouettes with their lights, past the loaded chunks and the fog.
+   silhouettes with their lights, past the loaded chunks and the fog. Canals run through
+   the waterfront quarters in place of some streets, sunk between concrete walls with
+   towpath quays, steps, lamps and moored boats, under thin bridges where streets cross;
+   their dark water ripples and reflects the city's lights.
 3. **Connectors:** catwalks and skybridges between nearby buildings, and undercity
    entrances (sealed for now): concrete stairwell pits dug into open ground beside
    sidewalks, one at the best spot in each 160 m region

@@ -1321,6 +1321,8 @@ public static class DistrictTests
 
                         // The sidewalk's top under the block (tiles are draped 3 cm under the street surface).
                         float surface = d.Footprint.Corners().Append(d.Footprint.Center).Max(q => gen.Roads.StreetHeight(q)) - 0.03f;
+                        // (A canal under a bridge, wholly below the street's slab, is out of the way.)
+                        if (d.Bounds.Max.Y <= surface - 0.9f) continue;
                         Assert.True(p.Kind == BlockKind.Sidewalk,
                             $"seed {seed}: a {d.Kind} at {d.Footprint.Center} stands on a {p.Kind}");
                         Assert.True(d.Kind is BlockKind.Awning or BlockKind.Sign or BlockKind.Ledge && d.Bounds.Min.Y >= surface + 2.5f,
