@@ -36,6 +36,7 @@ Image names say what they show:
 | 19 | 2026-12-09 | [Places to find](2026-12-09-19-places-to-find/) | #21 |
 | 20 | 2026-12-10 | [Places, more variety](2026-12-10-20-places-variety/) | #22 |
 | 21 | 2026-12-10 | [Megastructures: hive blocks](2026-12-10-21-hive-blocks/) | #24 |
+| 22 | 2026-12-10 | [Corporate megastructures and Slag ruins](2026-12-10-22-corporate-megastructures/) | #25 |
 
 To add an entry, make the next numbered folder, drop the images in with the naming above,
 add a short README, and add a row to this table.

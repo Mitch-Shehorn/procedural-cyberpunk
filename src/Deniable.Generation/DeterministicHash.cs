@@ -56,5 +56,7 @@ public static class DeterministicHash
         public const long GroundCover = 19;
         public const long Places = 20;
         public const long Megastructures = 21;
+        public const long Corporate = 22;
+        public const long Ruins = 23;
     }
 }

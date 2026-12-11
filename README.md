@@ -113,7 +113,9 @@ connections first, then cut into bands:
    any lot, megastructures span several blocks: hive blocks in Residential, slabs 12 to 22
    floors high and up to 180 m long, straight, curved or bent, raised on rows of piers and
    girders over the streets, with railed galleries on every floor and a separate stair tower
-   bridged to them.
+   bridged to them. Corp Core is littered with corporate ones on their own plazas: stepped
+   headquarters, truncated pyramids, bundles of towers, and gateways bridging a street. The
+   Slag has ruined towers in a wood.
 3. **Connectors:** catwalks and skybridges between nearby buildings, and undercity
    entrances (sealed for now): concrete stairwell pits dug into open ground beside
    sidewalks, one at the best spot in each 160 m region

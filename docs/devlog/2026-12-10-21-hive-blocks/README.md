@@ -91,4 +91,5 @@ about 1 ms per column to a cold start, on the worker threads; steady build times
 are unchanged.
 
 **Next:** the corporate megastructures for Corp Core (an OCP-style HQ, a truncated pyramid, tower
-bundles, blocks straddling a road), then ruined megablocks in the Slag.
+bundles, blocks straddling a road), then ruined megablocks in the Slag: done in
+[22](../2026-12-10-22-corporate-megastructures/).

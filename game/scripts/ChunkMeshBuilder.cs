@@ -290,7 +290,7 @@ public static class ChunkMeshBuilder
     /// <summary>How many colors a kind's <see cref="Block.Style"/> picks between (1: it has one material).</summary>
     private static int Variants(BlockKind kind) => kind switch
     {
-        BlockKind.Building => BuildingShades.Length,
+        BlockKind.Building => BuildingShades.Length + CorporateFinishes.Length,
         BlockKind.Sign or BlockKind.Awning or BlockKind.Shack or BlockKind.Container or BlockKind.Wreck or BlockKind.Stall or BlockKind.Machine
             or BlockKind.Paving => 6,
         BlockKind.Monument => 4,
@@ -305,6 +305,10 @@ public static class ChunkMeshBuilder
         (kind, kind == BlockKind.Building ? district : DistrictType.Slag, style == GroundStyle ? style : (byte)(style % Variants(kind)));
 
     private static readonly float[] BuildingShades = { 0.84f, 0.92f, 1f, 1.08f };
+
+    /// <summary>Corporate megastructures' finishes, styles 4 and up (<see cref="CityGenerator.GlassFinish"/>): dark glass,
+    /// bronze, pale stone. They keep their district's window lights.</summary>
+    private static readonly Color[] CorporateFinishes = { new(0.18f, 0.2f, 0.26f), new(0.45f, 0.36f, 0.25f), new(0.85f, 0.85f, 0.88f) };
 
     private static Color Shade(Color c, float k) => new(c.R * k, c.G * k, c.B * k);
 
@@ -480,7 +484,9 @@ public static class ChunkMeshBuilder
         BlockKind.GarageWall => new Color(0.46f, 0.46f, 0.48f),
         BlockKind.ParkingLot => new Color(0.17f, 0.17f, 0.19f),
         BlockKind.ParkingMarking => new Color(0.85f, 0.83f, 0.70f),
-        BlockKind.Building => Shade(BuildingColor(district), BuildingShades[style % BuildingShades.Length]),
+        BlockKind.Building => style >= BuildingShades.Length
+            ? CorporateFinishes[(style - BuildingShades.Length) % CorporateFinishes.Length]
+            : Shade(BuildingColor(district), BuildingShades[style]),
         _ => new Color(1f, 0f, 1f), // magenta: a block kind with no color yet
     };
 }
