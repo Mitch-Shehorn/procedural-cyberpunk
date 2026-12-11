@@ -333,11 +333,10 @@ render_mode cull_back;
 
 uniform vec3 deep : source_color = vec3(0.015, 0.03, 0.04);
 
-float wave(vec2 p, vec2 dir, float k, float speed, float t, out vec2 slope)
+void wave(vec2 p, vec2 dir, float k, float speed, float t, out vec2 slope)
 {
     float phase = dot(p, dir) * k + t * speed;
     slope = dir * k * cos(phase);
-    return sin(phase);
 }
 
 void fragment()
