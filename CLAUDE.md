@@ -243,17 +243,19 @@ See README.md for setup and docs/design.md for the design direction.
   A node only one canal reaches is its terminus: the canal stops short of the streets there
   (`TerminusRetreat`) and ends in a wall, and the streets meet as usual (`RoadNetwork.IsCanalNode` counts
   two canals or more). Other nodes are straight joints (exactly two canals, same level and width, turn
-  0.45 rad or less: the pieces run on, and share their crossings) or basins: walled squares at the highest level meeting, turned to
+  0.45 rad or less: the pieces run on, and share their crossings) or basins: walled squares at the lowest level meeting (so no quay is lower than their water), turned to
   whichever canal (or halfway between two) needs the smallest square, and big enough that every canal,
   however slanted, passes out through the side it faces (`BasinYaws`, `BasinHalf`). Canals run on into
   a basin to where their edges leave it (`ExitDistance`), so no ground is left between (a trim longer
   than a segment carries on into the next); each opening is cut where its canal crosses the side, and
-  an opening down to a lower canal is closed by a weir from that canal's floor to just over the
-  basin's water. Boats and steps keep out of basins; promenades and lamps out of any canal ground.
+  a higher canal holds its water back with a weir across its own end (`AddCanalWeirs`), from the basin's floor to
+  just over the canal's water. Which piece is a canal's first or last is asked of the shape (`IsFirst`, `IsLast`),
+  never assumed to be on the end segments: a trim may take a whole segment. Boats and steps keep out of basins; promenades and lamps out of any canal ground.
   Streets meet canals at nodes: one that runs straight on across (`RunsOnAcross`) is a bridge
   (`ThinStreetsOverCanals`: paving over canal ground 1 m thick; `AddBridges`: a soffit and railings
-  following the street piece by piece wherever its slab reaches canal ground, stopping at a junction's
-  pad, which gets railings round its rim over the water instead; the walls under it drop below the slab
+  following the street piece by piece wherever its slab reaches canal ground; the railings run along each edge of
+  the deck over canal ground except where another street or a junction's pad carries on from it, and round a pad's
+  rim where no street leaves it, judged from streets queried well beyond the column; the walls under it drop below the slab
   and their parapets break); any other is cut back until clear (`StopShortOfCanals`). Tests judge "in a
   canal" by `CanalGroundNear` (the ground actually dug), not by the canal's centerline. Canal ends keep well clear of arterials, so no street
   ever meets an arterial over a canal. Canal ground is cut out of the ground mesh and kept clear by lots, entrances, highway pillars,
