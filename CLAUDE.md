@@ -239,11 +239,17 @@ See README.md for setup and docs/design.md for the design direction.
   ground along it (floored to a meter); a 2.4 m quay each side `CanalQuayRise` (0.9 m) over the water,
   then a 0.6 m wall whose top follows the ground, railed; promenade paving and lamps along the top.
   Nodes are straight joints (exactly two canals, same level and width, turn 0.45 rad or less: the pieces
-  run on, and share their crossings) or basins (walled squares at the highest level meeting, a weir
-  where a lower canal leaves). Streets meet canals at nodes: one that runs straight on across
-  (`RunsOnAcross`) is a bridge (`ThinStreetsOverCanals`: paving over canal ground 1 m thick, `AddBridge`:
-  soffit and railings; the walls under it drop below the slab and their parapets break); any other is
-  cut back until clear (`StopShortOfCanals`). Canal ends keep well clear of arterials, so no street
+  run on, and share their crossings) or basins: walled squares at the highest level meeting, turned to
+  whichever canal (or halfway between two) needs the smallest square, and big enough that every canal,
+  however slanted, passes out through the side it faces (`BasinYaws`, `BasinHalf`). Canals run on into
+  a basin to where their edges leave it (`ExitDistance`), so no ground is left between (a trim longer
+  than a segment carries on into the next); each opening is cut where its canal crosses the side, and
+  an opening down to a lower canal is closed by a weir from that canal's floor to just over the
+  basin's water. Boats and steps keep out of basins; promenades and lamps out of any canal ground.
+  Streets meet canals at nodes: one that runs straight on across (`RunsOnAcross`) is a bridge
+  (`ThinStreetsOverCanals`: paving over canal ground 1 m thick; `AddBridges`: a soffit and railings
+  following the street piece by piece wherever its slab reaches canal ground; the walls under it drop
+  below the slab and their parapets break); any other is cut back until clear (`StopShortOfCanals`). Canal ends keep well clear of arterials, so no street
   ever meets an arterial over a canal. Canal ground is cut out of the ground mesh and kept clear by lots, entrances, highway pillars,
   hives and corporate sites. `Water` is drawn, not solid, and rests on its bed. `CanalTests`.
 - Lots keep clear of every street's sidewalks, crossing streets included (`ClearOfRoads`:

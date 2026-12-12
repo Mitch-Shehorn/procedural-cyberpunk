@@ -40,6 +40,7 @@ Image names say what they show:
 | 23 | 2026-12-10 | [Landmarks](2026-12-10-23-landmarks/) | #26 |
 | 24 | 2026-12-10 | [Canals and water](2026-12-10-24-canals/) | #27 |
 | 25 | 2026-12-11 | [Refactor and cleanup](2026-12-11-25-refactor/) | #28 |
+| 26 | 2026-12-11 | [Canal fixes](2026-12-11-26-canal-fixes/) | #29 |
 
 To add an entry, make the next numbered folder, drop the images in with the naming above,
 add a short README, and add a row to this table.

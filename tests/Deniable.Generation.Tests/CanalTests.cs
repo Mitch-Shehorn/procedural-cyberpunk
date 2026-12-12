@@ -191,4 +191,56 @@ public static class CanalTests
 
         Assert.True(found > 0, "no steps down to a quay");
     }
+
+    [Test]
+    public static void CanalsAreCutCleanlyOutOfTheGround()
+    {
+        // No ground is left over a canal's water or quays: not where it meets a basin at a slant, not along the seams
+        // between its pieces.
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var (canals, _) = Around(gen);
+            var dug = canals.SelectMany(c => c.Segments.Select(s => Obb2.AlongSegment(s.A, s.B, WaterHalf(c) + RoadNetwork.CanalQuay - 0.3f, 0f))).ToList();
+            for (int cz = -Radius; cz < Radius; cz++)
+            for (int cx = -Radius; cx < Radius; cx++)
+            {
+                var g = gen.PlanColumn(cx, cz).Ground;
+                for (int k = 0; k < g.Positions.Length; k += 3)
+                {
+                    var c = (g.Positions[k] + g.Positions[k + 1] + g.Positions[k + 2]) / 3f;
+                    var p = new Vector2(c.X, c.Z);
+                    Assert.True(!dug.Any(d => d.Contains(p)), $"seed {seed}: ground left in a canal at {p}");
+                }
+            }
+        }
+    }
+
+    [Test]
+    public static void BasinsStepDownToLowerCanalsOverWeirs()
+    {
+        // Where a basin stands higher than a canal leaving it, its water stops at a weir: none of it runs out over that
+        // canal's quays.
+        int checkedQuays = 0;
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var (canals, blocks) = Around(gen);
+            // (The strips of water through a basin's openings: inside a basin, its water rightly covers the drowned end of a
+            // lower canal running into it.)
+            var water = blocks.Where(b => b.Kind == BlockKind.Water && MathF.Min(b.Footprint.HalfExtents.X, b.Footprint.HalfExtents.Y) < 0.35f).ToList();
+            foreach (var canal in canals)
+            {
+                float quay = canal.Heights[0] + RoadNetwork.CanalQuayRise;
+                foreach (var strip in Strips(canal, WaterHalf(canal) + 0.3f, WaterHalf(canal) + RoadNetwork.CanalQuay - 0.3f))
+                foreach (var w in water.Where(w => w.Footprint.Overlaps(strip, 0f)))
+                {
+                    checkedQuays++;
+                    Assert.True(w.Bounds.Max.Y <= quay, $"seed {seed}: water {w.Bounds.Max.Y - quay:F1} m over a quay at {w.Footprint.Center}");
+                }
+            }
+        }
+
+        Assert.True(checkedQuays > 0, "no water near any quay to check");
+    }
 }

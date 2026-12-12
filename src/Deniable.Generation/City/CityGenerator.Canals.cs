@@ -22,6 +22,9 @@ public sealed partial class CityGenerator
     /// <summary>The concrete under a canal's (or basin's) water.</summary>
     private const float CanalBedThickness = 0.6f;
 
+    /// <summary>A weir's top stands this far over the basin's water behind it.</summary>
+    private const float CanalWeirLip = 0.06f;
+
     /// <summary>The paved promenade along the top of each wall.</summary>
     private const float PromenadeWidth = 3.4f;
 
@@ -55,14 +58,59 @@ public sealed partial class CityGenerator
 
         meeting.Sort((x, y) => x.Canal.Id.CompareTo(y.Canal.Id));
         float level = meeting.Max(m => m.Canal.Heights[0]);
-        float half = meeting.Max(m => RoadNetwork.CanalHalf(WaterHalfOf(m.Canal)));
+        // A canal meeting the square at a slant must still pass out through the side it faces, not clip a corner, so the
+        // square is wider by about the slant. It is turned to whichever canal, or halfway between two, needs it smallest.
+        float yaw = 0f, half = float.MaxValue;
+        foreach (float candidate in BasinYaws(meeting))
+        {
+            float need = BasinHalf(meeting, candidate);
+            if (need < half - 1e-3f)
+            {
+                half = need;
+                yaw = candidate;
+            }
+        }
+
         bool straight = meeting.Count == 2
             && Vector2.Dot(meeting[0].Out, -meeting[1].Out) >= MathF.Cos(CanalStraightTurn)
             && meeting[0].Canal.Heights[0] == meeting[1].Canal.Heights[0]
             && meeting[0].Canal.Width == meeting[1].Canal.Width;
-        var first = meeting[0].Out;
-        var square = new Obb2(p, new Vector2(half), MathF.Atan2(first.Y, first.X));
+        var square = new Obb2(p, new Vector2(half), yaw);
         return _canalNodes.Set((p.X, p.Y), new CanalNode(p, !straight, square, level, meeting));
+    }
+
+    /// <summary>The ways a basin's square may be turned: to each canal meeting it, or halfway between two (square sides
+    /// repeat every quarter turn).</summary>
+    private static IEnumerable<float> BasinYaws(List<(RoadEdge Canal, Vector2 Out)> meeting)
+    {
+        var angles = meeting.Select(m => MathF.Atan2(m.Out.Y, m.Out.X)).ToList();
+        foreach (float a in angles) yield return a;
+        for (int i = 0; i < angles.Count; i++)
+        for (int j = i + 1; j < angles.Count; j++)
+        {
+            float quarter = MathF.PI * 0.5f;
+            float diff = angles[j] - angles[i];
+            diff -= quarter * MathF.Round(diff / quarter);
+            yield return angles[i] + diff * 0.5f;
+        }
+    }
+
+    /// <summary>How big a basin's square turned to <paramref name="yaw"/> must be for every canal meeting it to pass out
+    /// through the side it faces.</summary>
+    private static float BasinHalf(List<(RoadEdge Canal, Vector2 Out)> meeting, float yaw)
+    {
+        var axis = new Vector2(MathF.Cos(yaw), MathF.Sin(yaw));
+        var side = GeometryMath.Perpendicular(axis);
+        float half = 0f;
+        foreach (var m in meeting)
+        {
+            float own = RoadNetwork.CanalHalf(WaterHalfOf(m.Canal));
+            float cos = MathF.Max(MathF.Abs(Vector2.Dot(m.Out, axis)), MathF.Abs(Vector2.Dot(m.Out, side)));
+            float tan = MathF.Sqrt(MathF.Max(0f, 1f - cos * cos)) / cos;
+            half = MathF.Max(half, tan < 1e-4f ? own : own * cos / MathF.Max(0.4f, 1f - tan) + 0.05f);
+        }
+
+        return half;
     }
 
     private CanalShape ShapeOf(RoadEdge canal)
@@ -74,28 +122,77 @@ public sealed partial class CityGenerator
         var end = CanalNodeAt(canal.Points[^1]);
         float Trim(CanalNode node)
         {
-            if (node.Basin) return node.Square.HalfExtents.X;
+            if (node.Basin)
+            {
+                // Into the square as far as the nearer of the points where the canal's two edges leave it (through any side):
+                // a canal meets the square at a slant, and a square end would leave a wedge of ground between the two.
+                var own = node.Canals.First(m => m.Canal.Id == canal.Id).Out;
+                var across = GeometryMath.Perpendicular(own);
+                float exit = float.MaxValue;
+                // (Measured from 2 cm inside its edges: the widest canal meeting the square is exactly as wide as it.)
+                foreach (float y in new[] { -half + 0.02f, half - 0.02f }) exit = MathF.Min(exit, ExitDistance(node.Square, node.Point + across * y, own));
+                return exit;
+            }
             var other = node.Canals.First(m => m.Canal.Id != canal.Id);
             var mine = node.Canals.First(m => m.Canal.Id == canal.Id);
             float turn = MathF.Acos(Math.Clamp(Vector2.Dot(mine.Out, -other.Out), -1f, 1f));
             return -(half * MathF.Tan(turn * 0.5f) + 0.2f);
         }
 
-        float t0 = Trim(start), t1 = Trim(end);
-        var pieces = new List<(Obb2, int)>();
+        // Trimmed (or run on) at both ends: a trim longer than the end segment carries on into the next one, so no gap is
+        // left however the segments fall.
         var segments = canal.Segments;
+        var cutA = new float[segments.Count];
+        var cutB = new float[segments.Count];
+        Cut(Trim(start), cutA, forward: true);
+        Cut(Trim(end), cutB, forward: false);
+        var pieces = new List<(Obb2, int)>();
         for (int k = 0; k < segments.Count; k++)
         {
-            var a = segments[k].A;
-            var b = segments[k].B;
-            var d = Vector2.Normalize(b - a);
-            if (k == 0) a += d * t0;
-            if (k == segments.Count - 1) b -= d * t1;
-            if (Vector2.Dot(b - a, d) <= 0.5f) continue;
+            var d = Vector2.Normalize(segments[k].B - segments[k].A);
+            var a = segments[k].A + d * cutA[k];
+            var b = segments[k].B - d * cutB[k];
+            if (Vector2.Dot(b - a, d) <= 0.01f) continue;
             pieces.Add((Obb2.AlongSegment(a, b, 1f, 0f), k));
         }
 
+        void Cut(float trim, float[] cuts, bool forward)
+        {
+            if (trim <= 0f)
+            {
+                cuts[forward ? 0 : segments.Count - 1] = trim; // a run on: the end segment reaches further
+                return;
+            }
+
+            for (int i = 0; i < segments.Count && trim > 0f; i++)
+            {
+                int k = forward ? i : segments.Count - 1 - i;
+                float take = MathF.Min(trim, Vector2.Distance(segments[k].A, segments[k].B));
+                cuts[k] = take;
+                trim -= take;
+            }
+        }
+
         return _canalShapes.Set(canal.Id, new CanalShape(canal, waterHalf, half, canal.Heights[0], start, end, pieces));
+    }
+
+    /// <summary>Whether a footprint reaches into a basin at either end of the canal (its pieces run on into them).</summary>
+    private static bool InBasin(CanalShape shape, Obb2 footprint) =>
+        (shape.Start.Basin && shape.Start.Square.Overlaps(footprint, 0f)) || (shape.End.Basin && shape.End.Square.Overlaps(footprint, 0f));
+
+    /// <summary>How far from <paramref name="p"/> along <paramref name="dir"/> the ray leaves the box (0 if it starts outside).</summary>
+    private static float ExitDistance(Obb2 box, Vector2 p, Vector2 dir)
+    {
+        var rel = p - box.Center;
+        float exit = float.MaxValue;
+        foreach (var (axis, half) in new[] { (box.AxisX, box.HalfExtents.X), (box.AxisZ, box.HalfExtents.Y) })
+        {
+            float at = Vector2.Dot(rel, axis), d = Vector2.Dot(dir, axis);
+            if (MathF.Abs(d) < 1e-5f) continue;
+            exit = MathF.Min(exit, ((d > 0f ? half : -half) - at) / d);
+        }
+
+        return MathF.Max(0f, exit);
     }
 
     /// <summary>The ground a canal takes (out to its walls' outer faces): its pieces, and its basins.</summary>
@@ -104,7 +201,9 @@ public sealed partial class CityGenerator
         var shape = ShapeOf(canal);
         foreach (var (frame, _) in shape.Pieces)
         {
-            yield return Local(frame, -frame.HalfExtents.X, frame.HalfExtents.X, -shape.Half, shape.Half);
+            // (A centimeter longer at either end, so neighboring pieces overlap: cut out of the ground one after the other,
+            // pieces meeting exactly would leave slivers of ground along their seams.)
+            yield return Local(frame, -frame.HalfExtents.X - 0.01f, frame.HalfExtents.X + 0.01f, -shape.Half, shape.Half);
         }
 
         if (shape.Start.Basin) yield return shape.Start.Square;
@@ -166,7 +265,8 @@ public sealed partial class CityGenerator
         }
     }
 
-    /// <summary>Every canal piece and basin this column owns (pieces by their segment's middle, basins by their node), and the bridges over them.</summary>
+    /// <summary>Every canal piece and basin this column owns (pieces by their segment's middle, basins by their node), and
+    /// the bridges over them.</summary>
     private void AddCanals(List<Block> blocks, Rect2 chunk, List<RoadEdge> canals, List<RoadEdge> streets)
     {
         var basins = new HashSet<(float, float)>();
@@ -174,8 +274,7 @@ public sealed partial class CityGenerator
         {
             var shape = ShapeOf(canal);
             // (At a straight joint the pieces run on past the node, under the next canal's bridges too.)
-            var own = CrossingsOf(canal, streets, Config.StreetSetback);
-            var crossings = own.ToList();
+            var crossings = CrossingsOf(canal, streets, Config.StreetSetback);
             foreach (var node in new[] { shape.Start, shape.End })
             {
                 if (node.Basin) continue;
@@ -196,10 +295,6 @@ public sealed partial class CityGenerator
                 if (node.Basin && chunk.Contains(node.Point) && basins.Add((node.Point.X, node.Point.Y))) AddBasin(blocks, node, streets);
             }
 
-            foreach (var crossing in own)
-            {
-                if (chunk.Contains(crossing.Point)) AddBridge(blocks, shape, crossing);
-            }
         }
     }
 
@@ -216,7 +311,7 @@ public sealed partial class CityGenerator
 
     /// <summary>
     /// One piece of a canal: the bed, the water, a quay either side, the walls behind them (their tops following the
-    /// ground, a parapet along them broken for bridges and steps), a weir where the water at an end stands higher.
+    /// ground, a parapet along them broken for bridges and steps).
     /// Then what goes along it: steps down, lamps and a promenade, outfalls, boats.
     /// </summary>
     private void AddCanalPiece(List<Block> blocks, CanalShape shape, Obb2 frame, int index, List<CanalCrossing> crossings, List<RoadEdge> streets)
@@ -234,35 +329,18 @@ public sealed partial class CityGenerator
             Add(blocks, Local(frame, -hx, hx, side > 0f ? cs.Water : -cs.Quay, side > 0f ? cs.Quay : -cs.Water), cs.Floor, cs.QuayTop, BlockKind.RetainingWall);
         }
 
-        AddWeirs(blocks, shape, frame, index, cs);
         var gaps = GapsAlong(frame, crossings, cs);
-        var steps = PlanSteps(frame, cs, gaps, ref rng);
+        var steps = PlanSteps(shape, frame, cs, gaps, ref rng);
 
         foreach (float side in new[] { -1f, 1f })
         {
             float wallTop = AddCanalWall(blocks, frame, cs, gaps, steps, side);
             AddPromenade(blocks, frame, cs, gaps, streets, side, ref rng);
             AddOutfall(blocks, frame, cs, gaps, side, wallTop, ref rng);
-            AddMooredBoat(blocks, frame, cs, side, ref rng);
+            AddMooredBoat(blocks, shape, frame, cs, side, ref rng);
         }
 
         foreach (var flight in steps) AddCanalSteps(blocks, frame, cs, flight);
-    }
-
-    /// <summary>Weirs at a piece's ends where the basin's water stands higher (set 5 cm in from the water's end and 10 cm
-    /// into the walls, off the planes of the water's faces).</summary>
-    private static void AddWeirs(List<Block> blocks, CanalShape shape, Obb2 frame, int index, CanalSection cs)
-    {
-        float hx = frame.HalfExtents.X, w = cs.Water + 0.1f;
-        if (index == 0 && shape.Start.Basin && shape.Start.Level > cs.Level + 0.01f)
-        {
-            Add(blocks, Local(frame, -hx + 0.05f, -hx + 0.65f, -w, w), cs.Bed, shape.Start.Level - 0.05f, BlockKind.Ledge);
-        }
-
-        if (index == shape.Canal.Segments.Count - 1 && shape.End.Basin && shape.End.Level > cs.Level + 0.01f)
-        {
-            Add(blocks, Local(frame, hx - 0.65f, hx - 0.05f, -w, w), cs.Bed, shape.End.Level - 0.05f, BlockKind.Ledge);
-        }
     }
 
     /// <summary>Where streets cross along a piece (in its own frame). The promenade, out past the walls, keeps clear of
@@ -284,7 +362,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>Now and then a flight of steps down the wall to a quay, clear of the bridges.</summary>
-    private List<CanalSteps> PlanSteps(Obb2 frame, CanalSection cs, CanalGaps gaps, ref Rng rng)
+    private List<CanalSteps> PlanSteps(CanalShape shape, Obb2 frame, CanalSection cs, CanalGaps gaps, ref Rng rng)
     {
         var steps = new List<CanalSteps>();
         if (!rng.Chance(0.45f)) return steps;
@@ -295,7 +373,12 @@ public sealed partial class CityGenerator
         var top = frame.ToWorld(new Vector2(x0 + 6f, side * (cs.Quay + RoadNetwork.CanalWall * 0.5f)));
         int count = Math.Max(1, (int)MathF.Round((Terrain.SurfaceAt(top) - cs.QuayTop) / StairRiser));
         float run = count * StairTread;
-        if (x0 + run <= hx + 0.5f && !gaps.Bridges.Any(b => x0 + run + 1f > b.From && x0 - 1f < b.To)) steps.Add(new CanalSteps(x0, side, run));
+        var flight = Local(frame, x0 - 0.5f, x0 + run + 0.5f, side > 0f ? cs.Water : -cs.Quay, side > 0f ? cs.Quay : -cs.Water);
+        if (x0 + run <= hx + 0.5f && !gaps.Bridges.Any(b => x0 + run + 1f > b.From && x0 - 1f < b.To) && !InBasin(shape, flight))
+        {
+            steps.Add(new CanalSteps(x0, side, run));
+        }
+
         return steps;
     }
 
@@ -334,14 +417,15 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>Lamps along the top of one wall, and a paved promenade (in tiles of at most 4 m, each left out where it
-    /// would touch a street's sidewalk or junction).</summary>
+    /// would touch a street's sidewalk or junction, or reach into a canal: near a basin or a joint, the next one).</summary>
     private void AddPromenade(List<Block> blocks, Obb2 frame, CanalSection cs, CanalGaps gaps, List<RoadEdge> streets, float side, ref Rng rng)
     {
         float hx = frame.HalfExtents.X;
         for (float x = -hx + (side > 0f ? 4f : 14f); x < hx - 1f; x += 20f)
         {
             var at = frame.ToWorld(new Vector2(x, side * (cs.Wall + 0.7f)));
-            if (gaps.Promenade.Any(b => x > b.From - 2f && x < b.To + 2f) || TouchesStreet(new Obb2(at, new Vector2(0.5f), frame.Yaw), streets)) continue;
+            var foot = new Obb2(at, new Vector2(0.5f), frame.Yaw);
+            if (gaps.Promenade.Any(b => x > b.From - 2f && x < b.To + 2f) || TouchesStreet(foot, streets) || OnCanal(foot)) continue;
             AddLamp(blocks, at, frame.Yaw, rng.Chance(0.5f) ? WarmLight : ColdLight, 4.5f);
         }
 
@@ -354,7 +438,7 @@ public sealed partial class CityGenerator
             for (int k = 0; k < tiles && to - pa > 1f; k++)
             {
                 var tile = Local(frame, pa + (to - pa) * k / tiles, pa + (to - pa) * (k + 1) / tiles, y0, y1);
-                if (!TouchesStreet(tile, streets)) Pave(blocks, tile, StonePaving);
+                if (!TouchesStreet(tile, streets) && !OnCanal(tile.Shrink(0.05f))) Pave(blocks, tile, StonePaving);
             }
 
             pa = MathF.Max(pa, g1);
@@ -367,19 +451,20 @@ public sealed partial class CityGenerator
         if (!rng.Chance(0.3f)) return;
         float hx = frame.HalfExtents.X;
         float x = rng.Range(-hx + 1f, hx - 1f);
-        if (gaps.Bridges.Any(b => x > b.From && x < b.To) || wallTop <= cs.QuayTop + 3.4f) return;
+        if (hx < 1.5f || gaps.Bridges.Any(b => x > b.From && x < b.To) || wallTop <= cs.QuayTop + 3.4f) return;
         float face = side * cs.Quay;
         Add(blocks, Local(frame, x - 0.5f, x + 0.5f, MathF.Min(face, face - side * 0.8f), MathF.Max(face, face - side * 0.8f)),
             cs.QuayTop + 2.2f, cs.QuayTop + 3f, BlockKind.Machine, 1);
     }
 
     /// <summary>Now and then a boat moored along one quay: a hull, a cabin, sometimes a lit window.</summary>
-    private static void AddMooredBoat(List<Block> blocks, Obb2 frame, CanalSection cs, float side, ref Rng rng)
+    private static void AddMooredBoat(List<Block> blocks, CanalShape shape, Obb2 frame, CanalSection cs, float side, ref Rng rng)
     {
         float hx = frame.HalfExtents.X;
         if (hx <= 5f || !rng.Chance(0.35f)) return;
         float length = MathF.Min(rng.Range(5f, 8f), hx * 2f - 2f) * 0.5f, x = rng.Range(-hx + length + 0.5f, hx - length - 0.5f);
         float y = side * (cs.Water - 1.4f), beam = 1.1f;
+        if (InBasin(shape, Local(frame, x - length, x + length, y - beam, y + beam))) return; // (moored along the quays, not in a basin)
         Add(blocks, Local(frame, x - length, x + length, y - beam, y + beam), cs.Level - 0.5f, cs.Level + 0.6f, BlockKind.Machine, (byte)(rng.Range(0, 3) * 2));
         Add(blocks, Local(frame, x - length * 0.5f, x + length * 0.25f, y - beam * 0.75f, y + beam * 0.75f), cs.Level + 0.6f, cs.Level + 1.8f, BlockKind.Machine, 2);
         if (!rng.Chance(0.6f)) return;
@@ -418,7 +503,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A basin where canals meet, turn, end or change level: bed and water at the node's (highest) level, walled
-    /// on every side, or part of a side, that no canal leaves through.</summary>
+    /// on every side, or part of a side, that no canal leaves through, and a weir across the way into a lower canal.</summary>
     private void AddBasin(List<Block> blocks, CanalNode node, List<RoadEdge> streets)
     {
         var sq = node.Square;
@@ -427,25 +512,57 @@ public sealed partial class CityGenerator
         Add(blocks, Local(sq, -inner, inner, -inner, inner), floor, bed, BlockKind.Ledge);
         Add(blocks, Local(sq, -inner, inner, -inner, inner), bed, node.Level, BlockKind.Water);
 
-        // Each side: open where a canal leaves through it (as wide as that canal), walled elsewhere.
+        // Each side: open where a canal leaves through it, walled elsewhere.
         var crossings = node.Canals.SelectMany(m => CrossingsOf(m.Canal, streets, Config.StreetSetback)).ToList();
         for (int k = 0; k < 4; k++)
         {
             var normal = k switch { 0 => sq.AxisX, 1 => -sq.AxisX, 2 => sq.AxisZ, _ => -sq.AxisZ };
             var tangent = new Vector2(-normal.Y, normal.X);
-            var openings = node.Canals.Where(m => Vector2.Dot(m.Out, normal) > 0.7071f)
-                .Select(m => RoadNetwork.CanalHalf(WaterHalfOf(m.Canal)) - RoadNetwork.CanalWall).ToList();
-            float open = openings.Count > 0 ? openings.Max() : 0f;
-            var side = new Obb2(node.Point + normal * (h - RoadNetwork.CanalWall * 0.5f), new Vector2(h, RoadNetwork.CanalWall * 0.5f), MathF.Atan2(tangent.Y, tangent.X));
-            // Through an opening, the water and bed run out to the square's edge to meet the canal's.
-            if (open > 0f)
+            float d = h - RoadNetwork.CanalWall * 0.5f;
+            var side = new Obb2(node.Point + normal * d, new Vector2(h, RoadNetwork.CanalWall * 0.5f), MathF.Atan2(tangent.Y, tangent.X));
+
+            // Where each canal leaving through this side crosses it (canals meet a basin at a slant, so off its middle
+            // and wider than they are), between the canal's walls.
+            var openings = new List<(float From, float To)>();
+            foreach (var m in node.Canals)
             {
-                var strip = Local(side, -open, open, -RoadNetwork.CanalWall * 0.5f, RoadNetwork.CanalWall * 0.5f);
-                Add(blocks, strip, floor, bed, BlockKind.Ledge);
-                Add(blocks, strip, bed, node.Level, BlockKind.Water);
+                float cos = Vector2.Dot(m.Out, normal);
+                if (cos <= 0.7071f) continue;
+                float at = d * Vector2.Dot(m.Out, tangent) / cos, open = (RoadNetwork.CanalHalf(WaterHalfOf(m.Canal)) - RoadNetwork.CanalWall) / cos;
+                // (Kept off the corners, which the next side's wall turns: a slanted canal may cross the side partly past
+                // its end, where the canal's own walls, run on into the square, close the corner.)
+                // (5 cm narrower than the canal's water and quays either side, its ends tucked into the quays' walls rather
+                // than in the plane of their faces.)
+                float o0 = MathF.Max(at - open + 0.05f, -inner), o1 = MathF.Min(at + open - 0.05f, inner);
+                if (o1 - o0 < 0.1f) continue;
+                openings.Add((o0, o1));
+                var strip = Local(side, o0, o1, -RoadNetwork.CanalWall * 0.5f, RoadNetwork.CanalWall * 0.5f);
+                if (m.Canal.Heights[0] < node.Level - 0.01f)
+                {
+                    // Down to a lower canal: a weir across the whole opening, from that canal's floor to just over the
+                    // basin's water (its quays end against it).
+                    float low = m.Canal.Heights[0] - RoadNetwork.CanalDepth - CanalBedThickness;
+                    Add(blocks, strip, low, node.Level + CanalWeirLip, BlockKind.RetainingWall);
+                }
+                else
+                {
+                    // Otherwise the water and bed run out to the square's edge to meet the canal's.
+                    Add(blocks, strip, floor, bed, BlockKind.Ledge);
+                    Add(blocks, strip, bed, node.Level, BlockKind.Water);
+                }
             }
 
-            foreach (var (t0, t1) in open > 0f ? new[] { (-h, -open), (open, h) } : new[] { (-h, h) })
+            // The wall along the rest of the side.
+            var walls = new List<(float, float)>();
+            float from = -h;
+            foreach (var (o0, o1) in openings.OrderBy(o => o.From))
+            {
+                if (o0 > from) walls.Add((from, MathF.Min(o0, h)));
+                from = MathF.Max(from, o1);
+            }
+
+            if (from < h) walls.Add((from, h));
+            foreach (var (t0, t1) in walls)
             {
                 if (t1 - t0 < 0.05f) continue;
                 var wall = Local(side, t0, t1, -RoadNetwork.CanalWall * 0.5f, RoadNetwork.CanalWall * 0.5f);
@@ -462,18 +579,64 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>
-    /// A bridge where a street crosses a canal: a concrete soffit under the street's (thinned) slab across the canal and
-    /// its walls, and railings along the outer edges of its sidewalks.
+    /// The bridges: wherever a street's slab reaches over canal ground (a canal or a basin), a concrete soffit under it and
+    /// railings along the outer edges of its sidewalks, following the street piece by piece (half a meter past the canal
+    /// either way). Each street is worked out alone, so a street crossing two canals or a basin gets one bridge; a piece is
+    /// built by the column holding its middle.
     /// </summary>
-    private void AddBridge(List<Block> blocks, CanalShape shape, CanalCrossing c)
+    private void AddBridges(List<Block> blocks, Rect2 chunk, List<RoadEdge> canals, List<RoadEdge> streets)
     {
-        float span = MathF.Min(40f, (shape.Half + 1f) / c.Sine + 1f);
-        var deck = new Obb2(c.Point, new Vector2(span, c.Half), MathF.Atan2(c.Along.Y, c.Along.X));
+        if (canals.Count == 0) return;
+        var ground = canals.SelectMany(CanalGround).ToList();
+        var bounds = ground.Select(g => g.Bounds()).ToList();
+        foreach (var street in streets)
+        {
+            float half = street.Width * 0.5f + Config.StreetSetback;
+            foreach (var s in street.Segments)
+            {
+                var reach = s.Bounds.Expand(half);
+                if (!bounds.Any(b => b.Overlaps(reach))) continue;
+                float length = Vector2.Distance(s.A, s.B);
+                if (length < 0.05f) continue;
+                var along = (s.B - s.A) / length;
+                var across = GeometryMath.Perpendicular(along) * half;
+
+                // Runs of the street, sampled every half meter, whose cross-section reaches canal ground.
+                int steps = Math.Max(1, (int)MathF.Ceiling(length / 0.5f));
+                float? first = null;
+                float last = 0f;
+                for (int k = 0; k <= steps; k++)
+                {
+                    float t = length * k / steps;
+                    var p = s.A + along * t;
+                    bool over = ground.Any(g => g.Contains(p) || g.Contains(p + across) || g.Contains(p - across));
+                    if (over)
+                    {
+                        first ??= t;
+                        last = t;
+                    }
+
+                    if ((!over || k == steps) && first is { } from)
+                    {
+                        AddBridgePiece(blocks, chunk, s.A + along * MathF.Max(0f, from - 0.5f), s.A + along * MathF.Min(length, last + 0.5f), half);
+                        first = null;
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>One piece of a bridge along a street from <paramref name="a"/> to <paramref name="b"/>: soffit and railings.</summary>
+    private void AddBridgePiece(List<Block> blocks, Rect2 chunk, Vector2 a, Vector2 b, float half)
+    {
+        if (Vector2.Distance(a, b) < 0.3f || !chunk.Contains((a + b) * 0.5f)) return;
+        var deck = Obb2.AlongSegment(a, b, half, 0f);
+        float hl = deck.HalfExtents.X;
         AddDraped(blocks, deck, Roads.StreetHeight, -BridgeSlab + 0.05f, BlockKind.Ledge, 0.6f);
         foreach (float side in new[] { -1f, 1f })
         {
-            float y = side * (c.Half - 0.2f);
-            AddDraped(blocks, Local(deck, -span, span, y - 0.05f, y + 0.05f), Roads.StreetHeight, 1.02f, BlockKind.Railing, 1.05f);
+            float y = side * (half - 0.2f);
+            AddDraped(blocks, Local(deck, -hl, hl, y - 0.05f, y + 0.05f), Roads.StreetHeight, 1.02f, BlockKind.Railing, 1.05f);
         }
     }
 }
