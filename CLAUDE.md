@@ -254,13 +254,16 @@ See README.md for setup and docs/design.md for the design direction.
   just over the canal's water. Which piece is a canal's first or last is asked of the shape (`IsFirst`, `IsLast`),
   never assumed to be on the end segments: a trim may take a whole segment. Out of the square a piece's quays (in four
   strips, so a slanted end steps finely), walls and parapets stop where their lines leave it (`PieceEnds`/`CanalEnds`).
-  Inside, `BasinChannels` says where each canal's channel runs (on past the node as far as the widest other canal
-  reaches): each canal's walls run on into the square while there is water beside them and until they reach another
-  channel, meeting the next canal's in a corner, and the corners behind them are filled solid to the ground in
-  half-meter cells (`AddBasinCorners`); where two canals meet, only the inside of the bend (the outside stays the
-  square's corner). The square's own parapets stand only where there is water inside them. Boats and steps keep out of basins; promenades and lamps out of any canal ground. Steps up a canal wall end on a
+  Inside, `BasinChannels` says where each canal's channel runs. Where three canals or more meet, each runs on past the
+  node as far as the widest other canal reaches, and each canal's walls run on into the square while there is water
+  beside them and until they reach another channel, meeting the next canal's in a corner. Where two meet, like a
+  mitered pipe, each runs to the line halving the angle between them (`Split`, `ToMiter`): walls meet on it (on the
+  outside of the bend each band reaches just past it), and a short wall on it closes the step where the widths differ.
+  Quays run on round the corners at the basin's level. The corners behind are filled solid to the ground in half-meter
+  cells (`AddBasinCorners`). The square's own parapets stand only where there is water inside them and stop at the
+  canals' wall bands; its opening strips reach 5 cm out of it (a side's local +Y is inward). Boats and steps keep out of basins; promenades and lamps out of any canal ground. Steps up a canal wall end on a
   landing level with the wall's top (`CanalLanding`, the parapet open beside it), railed on its open sides, with a
-  handrail up the flight.
+  handrail up the flight; drain pipes keep off the flights.
   Streets meet canals at nodes: one that runs straight on across (`RunsOnAcross`) is a bridge
   (`ThinStreetsOverCanals`: paving over canal ground 1 m thick; `AddBridges`: a soffit and railings
   following the street piece by piece wherever its slab reaches canal ground; the railings run along each edge of

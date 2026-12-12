@@ -429,6 +429,31 @@ public static class CanalTests
     }
 
     [Test]
+    public static void NothingStandsInTheCanalSteps()
+    {
+        // Drain pipes and boats keep clear of the flights of steps up the canal walls and their landings.
+        int flights = 0;
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var (_, blocks) = Around(gen);
+            float r = Radius * 64f;
+            var dug = gen.CanalGroundNear(new Rect2(-r, -r, r, r));
+            var steps = blocks.Where(b => b.Kind == BlockKind.Stairs && dug.Any(g => g.Contains(b.Footprint.Center))).ToList();
+            var machines = blocks.Where(b => b.Kind == BlockKind.Machine && dug.Any(g => g.Contains(b.Footprint.Center))).ToList();
+            flights += steps.Count;
+            foreach (var m in machines)
+            foreach (var st in steps)
+            {
+                bool overlap = m.Footprint.Overlaps(st.Footprint, -0.02f) && m.Bounds.Min.Y < st.Bounds.Max.Y + 1.8f && m.Bounds.Max.Y > st.Bounds.Max.Y;
+                Assert.True(!overlap, $"seed {seed}: a {m.Kind} stands in canal steps at {m.Footprint.Center}");
+            }
+        }
+
+        Assert.True(flights > 0, "no canal steps to check");
+    }
+
+    [Test]
     public static void DeadEndCanalsStopShortOfTheStreets()
     {
         // A canal that no other meets at a node stops short of the streets there, which meet on solid ground.
