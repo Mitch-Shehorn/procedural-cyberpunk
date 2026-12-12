@@ -8,6 +8,11 @@ namespace Deniable.Generation;
 public sealed partial class RoadNetwork
 {
     private readonly BoundedCache<(int Dir, int I, int J), RoadEdge?> _canals = new(MaxCachedEdges);
+    private readonly BoundedCache<(int Dir, int I, int J), RoadEdge?> _canalCandidates = new(MaxCachedEdges);
+
+    /// <summary>Two canals meeting at a node at less than this angle between them make a thin spit of land between
+    /// tall walls: the weaker of the two is left out (<see cref="TooSharp"/>).</summary>
+    private static readonly float CanalMinMeetingCos = MathF.Cos(55f * MathF.PI / 180f);
 
     private readonly ulong _waterSeed;
 
@@ -74,7 +79,43 @@ public sealed partial class RoadNetwork
     {
         var key = (dir, i, j);
         if (_canals.TryGetValue(key, out var cached)) return cached;
-        return _canals.Set(key, PlanCanal(dir, i, j));
+        var candidate = CanalCandidate(dir, i, j);
+        return _canals.Set(key, candidate is null || TooSharp(dir, i, j, candidate) ? null : candidate);
+    }
+
+    /// <summary>The canal lattice edge (dir, i, j) would carry, before canals meeting too sharply are thinned out.</summary>
+    private RoadEdge? CanalCandidate(int dir, int i, int j)
+    {
+        var key = (dir, i, j);
+        if (_canalCandidates.TryGetValue(key, out var cached)) return cached;
+        return _canalCandidates.Set(key, PlanCanal(dir, i, j));
+    }
+
+    /// <summary>
+    /// Whether a candidate canal meets another candidate at either end at less than 55° and is the weaker of the two (by
+    /// its own roll). Decided from candidates only, never from which canals survive, so there is no cycle.
+    /// </summary>
+    private bool TooSharp(int dir, int i, int j, RoadEdge canal)
+    {
+        float weight = new Rng(Hash(_seed, Salt.Canals, 30 + dir, i, j)).NextFloat();
+        var to = dir == 0 ? (i + 1, j) : (i, j + 1);
+        foreach (var (ni, nj) in new[] { (i, j), to })
+        {
+            var node = Node(RoadClass.Local, ni, nj);
+            var mine = canal.Points[0] == node ? canal.Points[^1] - node : canal.Points[0] - node;
+            mine = Vector2.Normalize(mine);
+            foreach (var (od, oi, oj) in new[] { (0, ni, nj), (0, ni - 1, nj), (1, ni, nj), (1, ni, nj - 1) })
+            {
+                if (od == dir && oi == i && oj == j) continue;
+                if (CanalCandidate(od, oi, oj) is not { } other) continue;
+                var theirs = Vector2.Normalize(other.Points[0] == node ? other.Points[^1] - node : other.Points[0] - node);
+                if (Vector2.Dot(mine, theirs) <= CanalMinMeetingCos) continue;
+                float rival = new Rng(Hash(_seed, Salt.Canals, 30 + od, oi, oj)).NextFloat();
+                if (weight < rival || (weight == rival && (dir, i, j).CompareTo((od, oi, oj)) < 0)) return true;
+            }
+        }
+
+        return false;
     }
 
     private RoadEdge? PlanCanal(int dir, int i, int j)

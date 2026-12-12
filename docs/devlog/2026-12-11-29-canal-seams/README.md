@@ -22,7 +22,19 @@ crossing, and stepped seams where canals meet in basins.
 - The strip of water and bed across each opening in the square now reaches 5 cm out of the square, off the plane of the
   quays' ends there. (A side's local +Y points inward, which the first try at this got backwards.)
 
-**Checks:** a new canal test checks that nothing stands in the canal steps; it fails on the old generator. 88 tests pass
+**Second round** (more screenshots):
+- **Flicker under bridges.** The soffit and the bridge slab shared the slab's sides over an 8 cm band. The general
+  surface test leaves paving's sides out (elsewhere they are tile joints), so it never saw them. The soffit is now 3 cm
+  wider and longer than the slab and reaches only a centimeter up into it. A new test checks the soffit's outer sides
+  against the slabs, comparing heights where the faces actually meet.
+- **A trench at a dead end.** Two streets meeting at a dead end's node formed an L, and one of them pointed down the
+  canal. Crossings were judged by extending each street 40 m past its end, so the canal's walls dropped under a bridge
+  that was not there. A crossing now counts only where the street's own segment reaches over the canal.
+- **Spiky walls.** Three canals fanned out on one side of a node, two of them 49° apart, leaving a thin spit between
+  tall walls. Of two canals meeting at under 55°, the weaker (by its own roll) is now left out. This is decided from the
+  candidates alone, so there is no cycle.
+
+**Checks:** two new canal tests check that nothing stands in the canal steps and that soffits keep off the bridge slabs' sides; both fail on the old generator. 89 tests pass
 in both JIT modes. Two big scans find no ground over canal water. The game scripts compile.
 
 **Next:** play-test. Locks at the weirs and canal tunnels are still on the list.

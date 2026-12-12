@@ -25,6 +25,10 @@ public sealed partial class CityGenerator
     /// <summary>A weir's top stands this far over the water it holds back.</summary>
     private const float CanalWeirLip = 0.06f;
 
+    /// <summary>A bridge's soffit top, from the street surface: a centimeter up into the slab's underside (paving 3 cm
+    /// under the surface, then <see cref="BridgeSlab"/> thick), so the two share no more than that of their sides.</summary>
+    private const float SoffitLift = -BridgeSlab - 0.02f;
+
     /// <summary>The landing at the top of a flight of steps up a canal wall.</summary>
     private const float CanalLanding = 1.6f;
 
@@ -311,7 +315,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A street crossing a canal: where on the canal's centerline, the street's direction and half width (out to its sidewalks' edges).</summary>
-    private readonly record struct CanalCrossing(Vector2 Point, Vector2 Along, float Half, float Sine);
+    private readonly record struct CanalCrossing(Vector2 Point, Vector2 Along, float Half, float Sine, Vector2 From, Vector2 To);
 
     private static List<CanalCrossing> CrossingsOf(RoadEdge canal, List<RoadEdge> streets, float setback)
     {
@@ -332,7 +336,7 @@ public sealed partial class CityGenerator
                 var along = Vector2.Normalize(s.B - s.A);
                 var canalAlong = Vector2.Normalize(c.B - c.A);
                 float sine = MathF.Max(0.35f, MathF.Abs(along.X * canalAlong.Y - along.Y * canalAlong.X));
-                found.Add(new CanalCrossing(p, along, street.Width * 0.5f + setback, sine));
+                found.Add(new CanalCrossing(p, along, street.Width * 0.5f + setback, sine, s.A, s.B));
             }
         }
 
@@ -555,8 +559,11 @@ public sealed partial class CityGenerator
     {
         float hx = frame.HalfExtents.X;
         var gaps = new CanalGaps(new List<(float, float)>(), new List<(float, float)>());
+        var piece = Local(frame, -hx, hx, -cs.Wall, cs.Wall);
         foreach (var c in crossings)
         {
+            // (Only a street piece actually over the piece: a dead end's streets meet beyond where it stops.)
+            if (!Obb2.AlongSegment(c.From, c.To, c.Half, 0f).Overlaps(piece, 0f)) continue;
             float x = frame.ToLocal(c.Point).X;
             float reach = c.Half / c.Sine + 1f;
             float skew = (cs.Wall + PromenadeWidth) * MathF.Abs(Vector2.Dot(c.Along, frame.AxisX)) / c.Sine;
@@ -1180,9 +1187,9 @@ public sealed partial class CityGenerator
                 var before = street.Segments[k - 1];
                 var turnFrom = Vector2.Normalize(before.B - before.A);
                 if (Obb2.Joint(before.A, s.A, s.B, half) is not { } joint) continue;
-                if (chunk.Contains(s.A) && joint.Corners().Append(joint.Center).Any(OverCanal))
+                if (chunk.Contains(s.A) && joint.Corners().Append(joint.Center).Any(OverCanal) && Obb2.Joint(before.A, s.A, s.B, half + 0.03f) is { } under)
                 {
-                    AddDraped(blocks, joint, Roads.StreetHeight, -BridgeSlab + 0.05f, BlockKind.Ledge, 0.6f);
+                    AddDraped(blocks, under, Roads.StreetHeight, SoffitLift, BlockKind.Ledge, 0.6f);
                 }
 
                 float outside = turnFrom.X * along.Y - turnFrom.Y * along.X > 0f ? -1f : 1f;
@@ -1206,7 +1213,7 @@ public sealed partial class CityGenerator
             if (!chunk.Contains(center) || !bounds.Any(b => b.Overlaps(Rect2.Around(center, center, radius)))) continue;
             // A pad over the water gets a soffit under it like the streets', and railings round its rim.
             bool padOver = OverCanal(center) || Enumerable.Range(0, 16).Any(k => OverCanal(center + new Vector2(MathF.Cos(k * MathF.PI / 8f), MathF.Sin(k * MathF.PI / 8f)) * radius));
-            if (padOver) AddRoundPad(blocks, center, Roads.StreetHeight, -BridgeSlab + 0.05f, radius, BlockKind.Ledge, 0.6f);
+            if (padOver) AddRoundPad(blocks, center, Roads.StreetHeight, SoffitLift, radius + 0.03f, BlockKind.Ledge, 0.6f);
             AddPadRailings(blocks, center, radius, p => OverCanal(p) && !InStreet(p, 0.05f) && !InPad(p, center));
         }
     }
@@ -1259,7 +1266,8 @@ public sealed partial class CityGenerator
     private void AddBridgeSoffit(List<Block> blocks, Rect2 chunk, Vector2 a, Vector2 b, float half)
     {
         if (Vector2.Distance(a, b) < 0.3f || !chunk.Contains((a + b) * 0.5f)) return;
-        AddDraped(blocks, Obb2.AlongSegment(a, b, half, 0f), Roads.StreetHeight, -BridgeSlab + 0.05f, BlockKind.Ledge, 0.6f);
+        // (3 cm wider and longer than the slab, so the slab's sides stand inside it rather than in the plane of its own.)
+        AddDraped(blocks, Obb2.AlongSegment(a, b, half + 0.03f, 0.03f), Roads.StreetHeight, SoffitLift, BlockKind.Ledge, 0.6f);
     }
 
     /// <summary>One piece of a bridge's railings, owned by the column holding its middle.</summary>
