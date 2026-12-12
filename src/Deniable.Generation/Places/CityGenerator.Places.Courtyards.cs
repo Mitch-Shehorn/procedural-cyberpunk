@@ -11,7 +11,7 @@ public sealed partial class CityGenerator
     /// planter, a small altar, a basketball hoop on a painted court or a noodle stand with stools; benches along
     /// the sides, vending machines, washing or lanterns hung across. The way in from the passage stays clear.
     /// </summary>
-    private void AddCourtyard(List<Block> blocks, PlaceSite p, Obb2 frame, Rng rng, DistrictType district)
+    private void AddCourtyard(List<Block> blocks, PlaceSite p, Obb2 frame, ref Rng rng, DistrictType district)
     {
         var h = frame.HalfExtents;
         float entry = frame.ToLocal(p.Entry).X;
@@ -48,7 +48,7 @@ public sealed partial class CityGenerator
             {
                 // A noodle stand at the back, stools in front of it, lanterns strung over.
                 cy = -h.Y + 2.2f;
-                AddStall(blocks, frame, cx, -h.Y + 1.6f, 1f, rng);
+                AddStall(blocks, frame, cx, -h.Y + 1.6f, 1f, ref rng);
                 byte stools = (byte)rng.Range(0, 6);
                 foreach (float x in new[] { cx - 0.8f, cx, cx + 0.8f })
                 {
@@ -57,12 +57,12 @@ public sealed partial class CityGenerator
                     Add(blocks, stool, low - 0.1f, high + PavingLift + 0.45f, BlockKind.Stall, stools);
                 }
 
-                AddLanternString(blocks, frame, -h.Y + 3.8f, h.X - 0.15f, rng);
+                AddLanternString(blocks, frame, -h.Y + 3.8f, h.X - 0.15f, ref rng);
                 break;
             }
             default:
                 Pave(blocks, Local(frame, cx - 2.2f, cx + 2.2f, cy - 2.2f, cy + 2.2f), BrickPaving);
-                AddPlanter(blocks, frame.ToWorld(new Vector2(cx, cy)), 1.2f, frame.Yaw, rng, 1.15f);
+                AddPlanter(blocks, frame.ToWorld(new Vector2(cx, cy)), 1.2f, frame.Yaw, ref rng, 1.15f);
                 break;
         }
 
@@ -99,7 +99,7 @@ public sealed partial class CityGenerator
             float reach = h.X - 0.15f;
             if (rng.Chance(0.35f))
             {
-                AddLanternString(blocks, frame, y, reach, rng);
+                AddLanternString(blocks, frame, y, reach, ref rng);
                 continue;
             }
 
@@ -125,7 +125,7 @@ public sealed partial class CityGenerator
         if (district == DistrictType.Market && h.X >= 4.5f && h.Y >= 5f && p.Variant != NoodleCourtyard)
         {
             float sx = entry > 0f ? -h.X + 1.6f : h.X - 1.6f;
-            AddStall(blocks, frame, sx, h.Y - 1.6f, -1f, rng);
+            AddStall(blocks, frame, sx, h.Y - 1.6f, -1f, ref rng);
         }
     }
 }

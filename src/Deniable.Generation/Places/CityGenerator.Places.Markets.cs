@@ -12,7 +12,7 @@ public sealed partial class CityGenerator
     /// instead; light bars hung over the aisles, a lit sign hung over the way in. In the Slag the roof is
     /// rusted and tarps hang down the back.
     /// </summary>
-    private void AddMarketHall(List<Block> blocks, Obb2 frame, Rng rng, byte variant, DistrictType district)
+    private void AddMarketHall(List<Block> blocks, Obb2 frame, ref Rng rng, byte variant, DistrictType district)
     {
         var h = frame.HalfExtents;
         Pave(blocks, frame, TilePaving);
@@ -122,27 +122,27 @@ public sealed partial class CityGenerator
         float limit = y1 - 3f;
         float y = y0 + 0.6f;
         var aisles = new List<float>();
-        void Row(float cy, float facing, bool tables)
+        void Row(float cy, float facing, bool tables, ref Rng r)
         {
             for (float x = sx0 + 1.3f; x + 1.3f <= sx1; x += 2.8f)
             {
                 if (MathF.Abs(x) < 3.1f) continue; // the aisle across the middle
                 var spot = Between(frame, x - 1.3f, x + 1.3f, cy - facing * 0.9f, cy + facing * 0.95f);
                 if (columns.Any(c => c.Overlaps(spot, 0f))) continue;
-                if (tables) AddTable(blocks, frame, x, cy, rng);
-                else AddStall(blocks, frame, x, cy, facing, rng);
+                if (tables) AddTable(blocks, frame, x, cy, ref r);
+                else AddStall(blocks, frame, x, cy, facing, ref r);
             }
         }
 
-        Row(y + 0.9f, 1f, false);
+        Row(y + 0.9f, 1f, false, ref rng);
         y += 1.8f;
         while (y + 2.6f + 3.7f <= limit)
         {
             aisles.Add(y + 1.3f);
             y += 2.6f;
             bool tables = rng.Chance(0.25f);
-            Row(y + 0.9f, -1f, tables);
-            Row(y + 2.8f, 1f, tables);
+            Row(y + 0.9f, -1f, tables, ref rng);
+            Row(y + 2.8f, 1f, tables, ref rng);
             y += 3.7f;
         }
 
@@ -181,7 +181,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A stall at (<paramref name="cx"/>, <paramref name="cy"/>), its counter facing <paramref name="facing"/> (±1 along the frame's Y): shelves behind, a canopy on two posts, a lantern.</summary>
-    private void AddStall(List<Block> blocks, Obb2 frame, float cx, float cy, float facing, Rng rng)
+    private void AddStall(List<Block> blocks, Obb2 frame, float cx, float cy, float facing, ref Rng rng)
     {
         float Y(float a) => cy + facing * a;
         Obb2 Box(float xa, float xb, float ya, float yb) => Local(frame, cx + xa, cx + xb, MathF.Min(Y(ya), Y(yb)), MathF.Max(Y(ya), Y(yb)));
@@ -200,7 +200,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>Food stalls down both sides facing in, a line of tables with stools down the middle, strings of lights across, a lit gate.</summary>
-    private void AddNightMarket(List<Block> blocks, Obb2 frame, Rng rng)
+    private void AddNightMarket(List<Block> blocks, Obb2 frame, ref Rng rng)
     {
         var h = frame.HalfExtents;
         Pave(blocks, frame, TilePaving);
@@ -222,7 +222,7 @@ public sealed partial class CityGenerator
         {
             for (float y = -h.Y + 1.5f; y + 1.3f <= h.Y - 2.2f; y += 2.8f)
             {
-                AddStall(blocks, across, y, s * (h.X - 1.2f), -s, rng);
+                AddStall(blocks, across, y, s * (h.X - 1.2f), -s, ref rng);
             }
         }
 
@@ -231,26 +231,27 @@ public sealed partial class CityGenerator
         {
             for (float y = -h.Y + 1.6f; y <= h.Y - 3.4f; y += 2.6f)
             {
-                AddTable(blocks, frame, 0f, y, rng);
+                AddTable(blocks, frame, 0f, y, ref rng);
             }
         }
 
         // Strings of lights across, from posts behind the stalls, above the canopies.
         for (float y = -h.Y + 1.2f; y <= h.Y - 1.8f; y += rng.Range(4f, 6f))
         {
-            AddLanternString(blocks, frame, y, h.X - 0.12f, rng, 3.4f);
+            AddLanternString(blocks, frame, y, h.X - 0.12f, ref rng, 3.4f);
         }
     }
 
     /// <summary>A table with four stools round it, at (<paramref name="cx"/>, <paramref name="cy"/>) in the frame.</summary>
-    private void AddTable(List<Block> blocks, Obb2 frame, float cx, float cy, Rng rng)
+    private void AddTable(List<Block> blocks, Obb2 frame, float cx, float cy, ref Rng rng)
     {
         var table = Local(frame, cx - 0.6f, cx + 0.6f, cy - 0.45f, cy + 0.45f);
         var (low, high) = Terrain.RangeUnder(Local(frame, cx - 1.15f, cx + 1.15f, cy - 1f, cy + 1f));
         float floor = high + PavingLift;
         Add(blocks, table, low - 0.1f, floor + 0.75f, BlockKind.Stall, (byte)rng.Range(0, 6));
         byte stools = (byte)rng.Range(0, 6);
-        foreach (var at in new[] { new Vector2(cx - 0.95f, cy), new Vector2(cx + 0.95f, cy), new Vector2(cx, cy - 0.8f), new Vector2(cx, cy + 0.8f) })
+        // (Stools along its sides reach 0.89 m out: tables back to back in a hall's rows, 1.9 m apart, keep clear.)
+        foreach (var at in new[] { new Vector2(cx - 0.95f, cy), new Vector2(cx + 0.95f, cy), new Vector2(cx, cy - 0.72f), new Vector2(cx, cy + 0.72f) })
         {
             Add(blocks, Local(frame, at.X - 0.17f, at.X + 0.17f, at.Y - 0.17f, at.Y + 0.17f), low - 0.1f, floor + 0.45f, BlockKind.Stall, stools);
         }
@@ -260,7 +261,7 @@ public sealed partial class CityGenerator
     /// A string of lights across the frame at <paramref name="y"/>: posts at ±<paramref name="reach"/>, a wire
     /// <paramref name="height"/> over the highest ground under it, lanterns hanging from it (bottoms 2 m up or more).
     /// </summary>
-    private void AddLanternString(List<Block> blocks, Obb2 frame, float y, float reach, Rng rng, float height = 2.9f)
+    private void AddLanternString(List<Block> blocks, Obb2 frame, float y, float reach, ref Rng rng, float height = 2.9f)
     {
         var strip = Local(frame, -reach, reach, y - 0.3f, y + 0.3f);
         var (low, high) = Terrain.RangeUnder(strip);

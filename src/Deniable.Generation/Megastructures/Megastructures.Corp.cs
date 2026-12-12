@@ -15,7 +15,7 @@ public sealed partial class CityGenerator
     public const byte GlassFinish = 4, BronzeFinish = 5, StoneFinish = 6;
 
     /// <summary>A corporate megastructure's finish: mostly dark glass.</summary>
-    private static byte CorporateFinish(Rng rng)
+    private static byte CorporateFinish(ref Rng rng)
     {
         float roll = rng.NextFloat();
         return roll < 0.5f ? GlassFinish : roll < 0.75f ? BronzeFinish : StoneFinish;
@@ -49,10 +49,10 @@ public sealed partial class CityGenerator
 
             var m = kind switch
             {
-                MegastructureKind.CorpTower => PlanSite(region, siteRng, kind, id, DistrictType.CorpCore, CorpMaxRelief, 14f, 30f, 18f, 34f, 36, 64),
-                MegastructureKind.CorpPyramid => PlanSite(region, siteRng, kind, id, DistrictType.CorpCore, CorpMaxRelief, 15f, 32f, 18f, 34f, 14, 22),
-                MegastructureKind.TowerBundle => PlanSite(region, siteRng, kind, id, DistrictType.CorpCore, CorpMaxRelief, 13f, 28f, 17f, 32f, 44, 72),
-                _ => PlanGateway(region, siteRng, id),
+                MegastructureKind.CorpTower => PlanSite(region, ref siteRng, kind, id, DistrictType.CorpCore, CorpMaxRelief, 14f, 30f, 18f, 34f, 36, 64),
+                MegastructureKind.CorpPyramid => PlanSite(region, ref siteRng, kind, id, DistrictType.CorpCore, CorpMaxRelief, 15f, 32f, 18f, 34f, 14, 22),
+                MegastructureKind.TowerBundle => PlanSite(region, ref siteRng, kind, id, DistrictType.CorpCore, CorpMaxRelief, 13f, 28f, 17f, 32f, 44, 72),
+                _ => PlanGateway(region, ref siteRng, id),
             };
             if (m is not null && !Clashes(m, found)) found.Add(m);
         }
@@ -96,7 +96,7 @@ public sealed partial class CityGenerator
     /// as big as fits between the streets (down to the smallest size), not too steep, inside the region; faced toward
     /// its nearest street. <see cref="Megastructure.Level"/> is the highest ground under it plus the paving's lift.
     /// </summary>
-    private Megastructure? PlanSite(Rect2 region, Rng rng, MegastructureKind kind, ulong id, DistrictType district, float maxRelief,
+    private Megastructure? PlanSite(Rect2 region, ref Rng rng, MegastructureKind kind, ulong id, DistrictType district, float maxRelief,
         float minX, float maxX, float minY, float maxY, int minFloors, int maxFloors)
     {
         int floors = rng.Range(minFloors, maxFloors + 1);
@@ -215,7 +215,7 @@ public sealed partial class CityGenerator
     /// it drops 0.3 m or more, broad steps across its front from the ground below, stone paving, planted trees and
     /// lamps down its sides, and a lit pylon with the company's name at a front corner. Returns the plaza's top.
     /// </summary>
-    private float AddCorpPlaza(List<Block> blocks, Megastructure m, Rng rng, float buildingFront)
+    private float AddCorpPlaza(List<Block> blocks, Megastructure m, ref Rng rng, float buildingFront)
     {
         var f = m.Site;
         var h = f.HalfExtents;
@@ -263,7 +263,7 @@ public sealed partial class CityGenerator
         for (float y = from; y <= to; y += 7f)
         foreach (float side in new[] { -1f, 1f })
         {
-            AddPlanter(blocks, f.ToWorld(new Vector2(side * (h.X - 3f), y)), 1.1f, f.Yaw, rng, 1.2f, level + 0.01f);
+            AddPlanter(blocks, f.ToWorld(new Vector2(side * (h.X - 3f), y)), 1.1f, f.Yaw, ref rng, 1.2f, level + 0.01f);
             if (y + 3.5f <= to) AddLamp(blocks, f.ToWorld(new Vector2(side * (h.X - 3f), y + 3.5f)), f.Yaw, ColdLight, 5f, level + 0.01f);
         }
 
@@ -310,7 +310,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>Masts on a roof: a few thin stacks of different heights.</summary>
-    private static void AddMasts(List<Block> blocks, Obb2 roof, float top, Rng rng, int count)
+    private static void AddMasts(List<Block> blocks, Obb2 roof, float top, ref Rng rng, int count)
     {
         var h = roof.HalfExtents;
         for (int i = 0; i < count; i++)
@@ -331,12 +331,12 @@ public sealed partial class CityGenerator
         var rng = new Rng(Hash(m.Id, Salt.Corporate, 1));
         var f = m.Site;
         var h = f.HalfExtents;
-        byte shade = CorporateFinish(rng), color = (byte)rng.Range(0, 6);
+        byte shade = CorporateFinish(ref rng), color = (byte)rng.Range(0, 6);
 
         // The building takes the back of the site; the plaza is in front.
         float back = -h.Y + 2f, frontOf = h.Y - rng.Range(12f, 16f);
         float cy = (back + frontOf) * 0.5f, ad = (frontOf - back) * 0.5f, aw = h.X - 2f;
-        float floor = AddCorpPlaza(blocks, m, rng, frontOf);
+        float floor = AddCorpPlaza(blocks, m, ref rng, frontOf);
 
         int tiers = rng.Range(3, 6);
         float w0 = aw * rng.Range(0.5f, 0.62f), d0 = ad * rng.Range(0.6f, 0.72f);
@@ -362,7 +362,7 @@ public sealed partial class CityGenerator
         AddLogo(blocks, tier, bottom - 7f, bottom - 3f, color);
         var crown = tier.Shrink(3f);
         Add(blocks, crown, bottom - 0.1f, bottom + 6f, BlockKind.Building, shade);
-        AddMasts(blocks, crown, bottom + 6f, rng, rng.Range(1, 4));
+        AddMasts(blocks, crown, bottom + 6f, ref rng, rng.Range(1, 4));
     }
 
     // ---- the pyramid
@@ -376,10 +376,10 @@ public sealed partial class CityGenerator
         var rng = new Rng(Hash(m.Id, Salt.Corporate, 1));
         var f = m.Site;
         var h = f.HalfExtents;
-        byte shade = CorporateFinish(rng), color = (byte)rng.Range(0, 6);
+        byte shade = CorporateFinish(ref rng), color = (byte)rng.Range(0, 6);
         float back = -h.Y + 2f, frontOf = h.Y - rng.Range(10f, 14f);
         float cy = (back + frontOf) * 0.5f, bd = (frontOf - back) * 0.5f, bw = h.X - 2f;
-        float floor = AddCorpPlaza(blocks, m, rng, frontOf);
+        float floor = AddCorpPlaza(blocks, m, ref rng, frontOf);
 
         int floors = Math.Max(8, m.Floors - 2);
         float step = Math.Clamp((bd - 4f) / floors, 0.5f, 1.5f);
@@ -400,7 +400,7 @@ public sealed partial class CityGenerator
         var cornice = tier.Shrink(0.4f);
         Add(blocks, cornice, top - 0.1f, top + 1.2f, BlockKind.Building, shade);
         AddLogo(blocks, cornice, top, top + 1.1f, color, 0.8f);
-        AddMasts(blocks, cornice, top + 1.2f, rng, 1);
+        AddMasts(blocks, cornice, top + 1.2f, ref rng, 1);
     }
 
     // ---- the bundle
@@ -415,9 +415,9 @@ public sealed partial class CityGenerator
         var rng = new Rng(Hash(m.Id, Salt.Corporate, 1));
         var f = m.Site;
         var h = f.HalfExtents;
-        byte shade = CorporateFinish(rng), color = (byte)rng.Range(0, 6);
+        byte shade = CorporateFinish(ref rng), color = (byte)rng.Range(0, 6);
         float back = -h.Y + 2f, frontOf = h.Y - rng.Range(10f, 14f);
-        float floor = AddCorpPlaza(blocks, m, rng, frontOf);
+        float floor = AddCorpPlaza(blocks, m, ref rng, frontOf);
 
         int nx = rng.Chance(0.5f) ? 3 : 2, ny = rng.Chance(0.5f) ? 3 : 2;
         float cell = MathF.Min(MathF.Min((h.X * 2f - 4f) / nx, (frontOf - back) / ny), 14f);
@@ -447,7 +447,7 @@ public sealed partial class CityGenerator
 
         var ordered = tops.OrderByDescending(t => t.Top).ToList();
         AddLogo(blocks, ordered[0].Tube, ordered[0].Top - 6f, ordered[0].Top - 2f, color, 0.8f);
-        for (int i = 0; i < 2 && i < ordered.Count; i++) AddMasts(blocks, ordered[i].Tube.Shrink(2f), ordered[i].Top, rng, 1);
+        for (int i = 0; i < 2 && i < ordered.Count; i++) AddMasts(blocks, ordered[i].Tube.Shrink(2f), ordered[i].Top, ref rng, 1);
     }
 
     // ---- the gateway
@@ -456,7 +456,7 @@ public sealed partial class CityGenerator
     /// A gateway over a Corp Core street: two towers facing each other across it, clear of its sidewalks, and a block
     /// of offices bridging between them at least 12 m over the street. A few tries along the region's Corp Core streets.
     /// </summary>
-    private Megastructure? PlanGateway(Rect2 region, Rng rng, ulong id)
+    private Megastructure? PlanGateway(Rect2 region, ref Rng rng, ulong id)
     {
         var inner = new Rect2(region.MinX + 40f, region.MinZ + 40f, region.MaxX - 40f, region.MaxZ - 40f);
         var candidates = new List<(Vector2 A, Vector2 B, float Width)>();
@@ -529,7 +529,7 @@ public sealed partial class CityGenerator
     private void AddGateway(List<Block> blocks, Megastructure m)
     {
         var rng = new Rng(Hash(m.Id, Salt.Corporate, 1));
-        byte shade = CorporateFinish(rng), color = (byte)rng.Range(0, 6);
+        byte shade = CorporateFinish(ref rng), color = (byte)rng.Range(0, 6);
         var span = m.Parts[2];
         for (int i = 0; i < 2; i++)
         {
@@ -548,7 +548,7 @@ public sealed partial class CityGenerator
             // The company's name across the top, on the faces seen down the street both ways.
             AddLogo(blocks, tower, top - 6f, top - 2f, color);
             AddLogo(blocks, tower with { Yaw = tower.Yaw + MathF.PI }, top - 6f, top - 2f, color);
-            AddMasts(blocks, tower.Shrink(2f), top, rng, rng.Range(1, 3));
+            AddMasts(blocks, tower.Shrink(2f), top, ref rng, rng.Range(1, 3));
         }
 
         Add(blocks, span, m.SpanBottom, m.SpanTop, BlockKind.Building, shade);

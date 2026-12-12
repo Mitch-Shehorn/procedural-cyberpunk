@@ -65,7 +65,7 @@ public sealed partial class CityGenerator
                 _ => true,
             };
             if (!fits) return null;
-            if (kind == PlaceKind.ConstructionSite) return PlanConstructionSite(lot, district, rng, variantRoll, low, high, frontage);
+            if (kind == PlaceKind.ConstructionSite) return PlanConstructionSite(lot, district, ref rng, variantRoll, low, high, frontage);
             return new PlaceSite(lot.Footprint, lot.Id, kind, lot.Front, frontage, low, high, Variant: VariantOf(kind, district, variantRoll, h));
         }
 
@@ -146,7 +146,7 @@ public sealed partial class CityGenerator
     /// earlier stage, a pit dug for the foundations (its hole and floor). Null on ground too steep for a
     /// level slab with steps up to it from the street.
     /// </summary>
-    private PlaceSite? PlanConstructionSite(LotCandidate lot, DistrictType district, Rng rng, float variantRoll, float low, float high, bool frontage)
+    private PlaceSite? PlanConstructionSite(LotCandidate lot, DistrictType district, ref Rng rng, float variantRoll, float low, float high, bool frontage)
     {
         var frame = Facing(lot.Footprint.Shrink(BuildingInset), lot.Front);
         var h = frame.HalfExtents;
@@ -294,20 +294,20 @@ public sealed partial class CityGenerator
         var district = Districts.GetDistrict(p.Lot.Center.X, p.Lot.Center.Y);
         switch (p.Kind)
         {
-            case PlaceKind.Plaza: AddPlaza(blocks, frame, rng, district, p.Variant); break;
-            case PlaceKind.MarketHall: AddMarketHall(blocks, frame, rng, p.Variant, district); break;
-            case PlaceKind.Junkyard: AddJunkyard(blocks, frame, p.Front, rng); break;
-            case PlaceKind.ContainerYard: AddContainerYard(blocks, frame, p.Front, rng); break;
-            case PlaceKind.ConstructionSite when p.Variant == PitStage: AddConstructionPit(blocks, p, frame, rng); break;
-            case PlaceKind.ConstructionSite: AddConstructionSite(blocks, p, frame, rng); break;
-            case PlaceKind.Shrine: AddShrine(blocks, frame, rng, p.Variant); break;
-            case PlaceKind.Courtyard: AddCourtyard(blocks, p, frame, rng, district); break;
-            case PlaceKind.SportsCage: AddSportsCage(blocks, frame, p.Front, rng); break;
-            case PlaceKind.Gardens: AddGardens(blocks, frame, p.Front, rng); break;
-            case PlaceKind.NightMarket: AddNightMarket(blocks, frame, rng); break;
-            case PlaceKind.Substation: AddSubstation(blocks, frame, p.Front, rng); break;
-            case PlaceKind.TruckDepot: AddTruckDepot(blocks, frame, p.Front, rng); break;
-            case PlaceKind.Camp: AddCamp(blocks, frame, rng); break;
+            case PlaceKind.Plaza: AddPlaza(blocks, frame, ref rng, district, p.Variant); break;
+            case PlaceKind.MarketHall: AddMarketHall(blocks, frame, ref rng, p.Variant, district); break;
+            case PlaceKind.Junkyard: AddJunkyard(blocks, frame, p.Front, ref rng); break;
+            case PlaceKind.ContainerYard: AddContainerYard(blocks, frame, p.Front, ref rng); break;
+            case PlaceKind.ConstructionSite when p.Variant == PitStage: AddConstructionPit(blocks, p, frame, ref rng); break;
+            case PlaceKind.ConstructionSite: AddConstructionSite(blocks, p, frame, ref rng); break;
+            case PlaceKind.Shrine: AddShrine(blocks, frame, ref rng, p.Variant); break;
+            case PlaceKind.Courtyard: AddCourtyard(blocks, p, frame, ref rng, district); break;
+            case PlaceKind.SportsCage: AddSportsCage(blocks, frame, p.Front, ref rng); break;
+            case PlaceKind.Gardens: AddGardens(blocks, frame, p.Front, ref rng); break;
+            case PlaceKind.NightMarket: AddNightMarket(blocks, frame, ref rng); break;
+            case PlaceKind.Substation: AddSubstation(blocks, frame, p.Front, ref rng); break;
+            case PlaceKind.TruckDepot: AddTruckDepot(blocks, frame, p.Front, ref rng); break;
+            case PlaceKind.Camp: AddCamp(blocks, frame, ref rng); break;
         }
     }
 }

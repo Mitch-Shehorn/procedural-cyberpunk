@@ -153,7 +153,7 @@ public sealed partial class CityGenerator
             float a = f.Yaw + (k + 0.5f) * MathF.PI * 2f / around;
             float r = MathF.Min(h.X, h.Y) - 5f;
             var at = c + new Vector2(MathF.Cos(a), MathF.Sin(a)) * r;
-            if (k % 2 == 0) AddPlanter(blocks, at, 1.2f, a, rng, 1.2f);
+            if (k % 2 == 0) AddPlanter(blocks, at, 1.2f, a, ref rng, 1.2f);
             else AddLamp(blocks, at, a, ColdLight, 5f);
         }
     }
@@ -394,7 +394,7 @@ public sealed partial class CityGenerator
         {
             float a = f.Yaw + (k + 0.5f) * MathF.PI * 2f / around;
             var at = f.Center + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (MathF.Min(h.X, h.Y) - 4f);
-            if (k % 3 == 0) AddPlanter(blocks, at, 1.1f, a, rng);
+            if (k % 3 == 0) AddPlanter(blocks, at, 1.1f, a, ref rng);
             else if (k % 3 == 1) AddLamp(blocks, at, a, WarmLight, 4f);
             else Stand(blocks, new Obb2(at, new Vector2(0.5f), a), 1f, BlockKind.Monument, Bronze);
         }

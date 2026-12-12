@@ -12,10 +12,10 @@ public sealed partial class CityGenerator
     /// arriving from below), column stubs on the top floor, a tower crane behind, a site office, and lit
     /// advertising on the hoardings.
     /// </summary>
-    private void AddConstructionSite(List<Block> blocks, PlaceSite p, Obb2 frame, Rng rng)
+    private void AddConstructionSite(List<Block> blocks, PlaceSite p, Obb2 frame, ref Rng rng)
     {
         var h = frame.HalfExtents;
-        AddSiteFittings(blocks, frame, p.Front, rng);
+        AddSiteFittings(blocks, frame, p.Front, ref rng);
         var sk = p.Base!.Value;
         var s = sk.HalfExtents;
 
@@ -49,11 +49,11 @@ public sealed partial class CityGenerator
             Add(blocks, column, p.FloorTop(p.Levels), p.FloorTop(p.Levels) + rng.Range(0.8f, 2.6f), BlockKind.Skeleton);
         }
 
-        AddTowerCrane(blocks, frame, p, rng);
+        AddTowerCrane(blocks, frame, p, ref rng);
     }
 
     /// <summary>A building site's hoardings (with the gate), the site office (two containers in a front corner) and lit advertising on the hoardings either side of the gate.</summary>
-    private void AddSiteFittings(List<Block> blocks, Obb2 frame, Vector2 front, Rng rng)
+    private void AddSiteFittings(List<Block> blocks, Obb2 frame, Vector2 front, ref Rng rng)
     {
         var h = frame.HalfExtents;
         AddFence(blocks, frame, front, gate: 5f);
@@ -76,9 +76,9 @@ public sealed partial class CityGenerator
     /// The pit dug for a building's foundations: walled round (no parapet on the street side), a dirt floor,
     /// steep stairs down along the front wall, an excavator at work and heaps of spoil in the corners.
     /// </summary>
-    private void AddConstructionPit(List<Block> blocks, PlaceSite p, Obb2 frame, Rng rng)
+    private void AddConstructionPit(List<Block> blocks, PlaceSite p, Obb2 frame, ref Rng rng)
     {
-        AddSiteFittings(blocks, frame, p.Front, rng);
+        AddSiteFittings(blocks, frame, p.Front, ref rng);
         var pit = p.Hole!.Value;
         var s = pit.HalfExtents;
         const float Wall = 0.3f;
@@ -114,7 +114,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A tower crane behind the frame: a footing, a mast, a jib reaching across the site (never out of it), a counterweight, a hook.</summary>
-    private void AddTowerCrane(List<Block> blocks, Obb2 frame, PlaceSite p, Rng rng)
+    private void AddTowerCrane(List<Block> blocks, Obb2 frame, PlaceSite p, ref Rng rng)
     {
         var h = frame.HalfExtents;
         float mx = rng.Range(-h.X * 0.4f, h.X * 0.4f), my = -h.Y + 2.3f;

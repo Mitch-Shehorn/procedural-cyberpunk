@@ -11,7 +11,7 @@ public sealed partial class CityGenerator
     /// and, on a platform at the back, a shrine house, a three-tiered pagoda or a seated statue; trees beside
     /// it. The Slag's are scrap: a shack under a rusted roof, candles on crates, lanterns strung across.
     /// </summary>
-    private void AddShrine(List<Block> blocks, Obb2 frame, Rng rng, byte variant)
+    private void AddShrine(List<Block> blocks, Obb2 frame, ref Rng rng, byte variant)
     {
         var h = frame.HalfExtents;
         Pave(blocks, Local(frame, -1.2f, 1.2f, -h.Y + 1f, h.Y), StonePaving);
@@ -35,7 +35,7 @@ public sealed partial class CityGenerator
                 }
             }
 
-            AddLanternString(blocks, frame, h.Y - 1.2f, h.X - 0.3f, rng);
+            AddLanternString(blocks, frame, h.Y - 1.2f, h.X - 0.3f, ref rng);
             return;
         }
 
@@ -108,7 +108,7 @@ public sealed partial class CityGenerator
         {
             foreach (float sx in new[] { -1f, 1f })
             {
-                AddTree(blocks, frame.ToWorld(new Vector2(sx * (h.X - 2f), -h.Y + 2.1f)), frame.Yaw, rng, scale: 0.7f);
+                AddTree(blocks, frame.ToWorld(new Vector2(sx * (h.X - 2f), -h.Y + 2.1f)), frame.Yaw, ref rng, scale: 0.7f);
             }
         }
     }

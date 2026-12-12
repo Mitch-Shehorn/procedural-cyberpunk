@@ -29,12 +29,12 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A square planter with a tree in it.</summary>
-    private void AddPlanter(List<Block> blocks, Vector2 at, float half, float yaw, Rng rng, float scale = 1f, float? floor = null)
+    private void AddPlanter(List<Block> blocks, Vector2 at, float half, float yaw, ref Rng rng, float scale = 1f, float? floor = null)
     {
         var box = new Obb2(at, new Vector2(half), yaw);
         float top = (floor ?? PavedTop(box)) + 0.6f;
         Add(blocks, box, Terrain.RangeUnder(box).Low - 0.15f, top, BlockKind.Median);
-        AddTree(blocks, at, yaw, rng, top - 0.05f, scale);
+        AddTree(blocks, at, yaw, ref rng, top - 0.05f, scale);
     }
 
     /// <summary>
@@ -42,7 +42,7 @@ public sealed partial class CityGenerator
     /// top, reaching up to 2.75 m (times <paramref name="scale"/>) from the trunk. The crown starts at least
     /// 2.1 m over the ground under it, so people walk under it.
     /// </summary>
-    private void AddTree(List<Block> blocks, Vector2 at, float yaw, Rng rng, float? standsOn = null, float scale = 1f)
+    private void AddTree(List<Block> blocks, Vector2 at, float yaw, ref Rng rng, float? standsOn = null, float scale = 1f)
     {
         var trunk = new Obb2(at, new Vector2(0.18f * scale), yaw);
         float r = rng.Range(1.4f, 2.1f) * scale;

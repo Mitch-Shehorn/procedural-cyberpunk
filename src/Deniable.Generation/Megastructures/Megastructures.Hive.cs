@@ -498,7 +498,7 @@ public sealed partial class CityGenerator
             if (k == 0 || m.Roof(k - 1) < roof - 0.01f) Add(blocks, Local(body, -hx + 0.05f, -hx + 0.13f, -hd + 0.13f, hd - 0.13f), roof, roof + 1.05f, BlockKind.Railing);
             if (k + 1 == n || m.Roof(k + 1) < roof - 0.01f) Add(blocks, Local(body, hx - 0.13f, hx - 0.05f, -hd + 0.13f, hd - 0.13f), roof, roof + 1.05f, BlockKind.Railing);
 
-            AddRoofTop(blocks, body, roof, rng, k == n / 2);
+            AddRoofTop(blocks, body, roof, ref rng, k == n / 2);
 
             // The bend into the next segment: bevel pieces on the outside, body and every floor both share,
             // with a railing along the bevel's edge.
@@ -526,7 +526,7 @@ public sealed partial class CityGenerator
             }
         }
 
-        AddGableEnds(blocks, m, rng);
+        AddGableEnds(blocks, m, ref rng);
         if (m.Tower is not null) AddHiveTower(blocks, m);
     }
 
@@ -549,7 +549,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>On a roof: a water tank or two, a plant room, a mast, and (one per hive) a lit sign on posts.</summary>
-    private void AddRoofTop(List<Block> blocks, Obb2 body, float roof, Rng rng, bool sign)
+    private void AddRoofTop(List<Block> blocks, Obb2 body, float roof, ref Rng rng, bool sign)
     {
         float hx = body.HalfExtents.X, hd = body.HalfExtents.Y;
         float x = -hx + 3f;
@@ -594,7 +594,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>The blank gable ends: a tall billboard, pipes running up, service boxes.</summary>
-    private void AddGableEnds(List<Block> blocks, Megastructure m, Rng rng)
+    private void AddGableEnds(List<Block> blocks, Megastructure m, ref Rng rng)
     {
         foreach (bool start in new[] { true, false })
         {

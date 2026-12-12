@@ -165,22 +165,22 @@ public sealed partial class CityGenerator
         byte shade = (byte)rng.Range(0, 4);
         switch (b.Form)
         {
-            case BuildingForm.SetbackTower: AddSetbackTower(blocks, b, rng, shade); break;
-            case BuildingForm.Ziggurat: AddZiggurat(blocks, b, rng, shade); break;
+            case BuildingForm.SetbackTower: AddSetbackTower(blocks, b, ref rng, shade); break;
+            case BuildingForm.Ziggurat: AddZiggurat(blocks, b, ref rng, shade); break;
             case BuildingForm.SlabOnPilotis: AddSlabOnPilotis(blocks, b, shade); break;
             case BuildingForm.GalleryBlock:
                 Add(blocks, b.Footprint, b.BaseLow, b.Roof, BlockKind.Building, shade);
                 if (b.Frontage) AddGalleries(blocks, b, b.Footprint, b.BaseHigh + 2f * Config.FloorHeight);
                 break;
-            case BuildingForm.Shophouse: AddShophouse(blocks, b, rng, shade); break;
-            case BuildingForm.Shed: AddShedYard(blocks, b, rng); break;
-            case BuildingForm.Ruin: AddRuin(blocks, b, rng, shade); break;
-            case BuildingForm.Shanty: AddShanty(blocks, b, rng); break;
+            case BuildingForm.Shophouse: AddShophouse(blocks, b, ref rng, shade); break;
+            case BuildingForm.Shed: AddShedYard(blocks, b, ref rng); break;
+            case BuildingForm.Ruin: AddRuin(blocks, b, ref rng, shade); break;
+            case BuildingForm.Shanty: AddShanty(blocks, b, ref rng); break;
             default:
                 Add(blocks, b.Footprint, b.BaseLow, b.Roof, BlockKind.Building, shade);
                 if (b.Frontage && Districts.GetDistrict(b.Footprint.Center.X, b.Footprint.Center.Y) == DistrictType.Slag && rng.Chance(0.3f))
                 {
-                    AddBladeSign(blocks, b, b.Footprint, rng, b.BaseHigh + Config.FloorHeight * 1.2f);
+                    AddBladeSign(blocks, b, b.Footprint, ref rng, b.BaseHigh + Config.FloorHeight * 1.2f);
                 }
 
                 break;
@@ -188,7 +188,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A podium, a shaft stepping in once or twice, and a crown, sometimes with a mast or a billboard.</summary>
-    private void AddSetbackTower(List<Block> blocks, BuildingMass b, Rng rng, byte shade)
+    private void AddSetbackTower(List<Block> blocks, BuildingMass b, ref Rng rng, byte shade)
     {
         var h = b.Footprint.HalfExtents;
         float podiumTop = b.SolidTop;
@@ -236,7 +236,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>Tiers stepping in toward the top: the corporate pyramid.</summary>
-    private void AddZiggurat(List<Block> blocks, BuildingMass b, Rng rng, byte shade)
+    private void AddZiggurat(List<Block> blocks, BuildingMass b, ref Rng rng, byte shade)
     {
         float tier = b.SolidHeight;
         int tiers = (int)MathF.Round(b.Height / tier);
@@ -292,7 +292,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A narrow shop: an awning over the sidewalk, a lit fascia, blade signs, sometimes a shack on the roof.</summary>
-    private void AddShophouse(List<Block> blocks, BuildingMass b, Rng rng, byte shade)
+    private void AddShophouse(List<Block> blocks, BuildingMass b, ref Rng rng, byte shade)
     {
         Add(blocks, b.Footprint, b.BaseLow, b.Roof, BlockKind.Building, shade);
         var h = b.Footprint.HalfExtents;
@@ -318,7 +318,7 @@ public sealed partial class CityGenerator
             float fy = f * (h.Y + 0.12f);
             Add(blocks, Local(b.Footprint, -h.X * 0.75f, h.X * 0.75f, fy - 0.12f, fy + 0.12f), awning + 0.35f, awning + 1.15f, BlockKind.Sign, (byte)rng.Range(0, 6));
             int signs = rng.Range(1, 3);
-            for (int i = 0; i < signs; i++) AddBladeSign(blocks, b, b.Footprint, rng, awning + 1.5f);
+            for (int i = 0; i < signs; i++) AddBladeSign(blocks, b, b.Footprint, ref rng, awning + 1.5f, i, signs);
         }
 
         if (rng.Chance(0.4f) && h.X > 3f && h.Y > 3f)
@@ -330,7 +330,10 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A vertical neon sign sticking out from the street face, starting at <paramref name="lowest"/>.</summary>
-    private void AddBladeSign(List<Block> blocks, BuildingMass b, Obb2 face, Rng rng, float lowest)
+    /// <summary>A lit blade sign standing out from the front, somewhere up it.</summary>
+    /// <remarks>With several signs up one front, each keeps to its own share of it (<paramref name="slot"/> of
+    /// <paramref name="slots"/>), so no two overlap.</remarks>
+    private void AddBladeSign(List<Block> blocks, BuildingMass b, Obb2 face, ref Rng rng, float lowest, int slot = 0, int slots = 1)
     {
         var h = face.HalfExtents;
         float tall = rng.Range(2.5f, 5f);
@@ -339,13 +342,14 @@ public sealed partial class CityGenerator
         if (top - bottom < 1.5f || h.X < 1.5f) return;
 
         float f = FrontSign(face, b.Front);
-        float x = rng.Range(-h.X + 0.8f, h.X - 0.8f);
+        float share = (h.X * 2f - 1.6f) / slots, from = -h.X + 0.8f + share * slot;
+        float x = slots == 1 ? rng.Range(from, from + share) : rng.Range(from + 0.25f, from + share - 0.25f);
         float y0 = f * h.Y, y1 = f * (h.Y + 1.4f);
         Add(blocks, Local(face, x - 0.15f, x + 0.15f, MathF.Min(y0, y1), MathF.Max(y0, y1)), bottom, top, BlockKind.Sign, (byte)rng.Range(0, 6));
     }
 
     /// <summary>A sawtooth shed at the back of a fenced yard, with containers or tanks, sometimes a chimney.</summary>
-    private void AddShedYard(List<Block> blocks, BuildingMass b, Rng rng)
+    private void AddShedYard(List<Block> blocks, BuildingMass b, ref Rng rng)
     {
         var shed = b.Base!.Value;
         float eaves = b.BaseHigh + b.SolidHeight;
@@ -471,7 +475,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>The standing part of a ruin, broken walls rising above it, rubble across the rest of the lot.</summary>
-    private void AddRuin(List<Block> blocks, BuildingMass b, Rng rng, byte shade)
+    private void AddRuin(List<Block> blocks, BuildingMass b, ref Rng rng, byte shade)
     {
         var body = b.Base!.Value;
         float top = b.SolidTop;
@@ -520,7 +524,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>Shacks on a rough grid with lanes between, some stacked two high, all inside the lot even when turned a little.</summary>
-    private void AddShanty(List<Block> blocks, BuildingMass b, Rng rng)
+    private void AddShanty(List<Block> blocks, BuildingMass b, ref Rng rng)
     {
         var h = b.Footprint.HalfExtents - new Vector2(0.4f);
         int nx = Math.Max(1, (int)MathF.Round(h.X * 2f / 4.5f)), ny = Math.Max(1, (int)MathF.Round(h.Y * 2f / 4.5f));

@@ -11,7 +11,7 @@ public sealed partial class CityGenerator
 
     /// <summary>A basketball court in a tall cage: level, on a walled base, with court paint, lines, a hoop at each end,
     /// floodlights in the corners, a bench, steps up from the gate.</summary>
-    private void AddSportsCage(List<Block> blocks, Obb2 lot, Vector2 toward, Rng rng)
+    private void AddSportsCage(List<Block> blocks, Obb2 lot, Vector2 toward, ref Rng rng)
     {
         // Work in a frame whose +Y is the front (the gate side).
         var ax = Vector2.Dot(lot.AxisZ, toward);
@@ -109,7 +109,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>Raised beds in rows with paths between, some with a trellis; a shed and a water tank at the back, a compost heap, a tree by the gate.</summary>
-    private void AddGardens(List<Block> blocks, Obb2 frame, Vector2 front, Rng rng)
+    private void AddGardens(List<Block> blocks, Obb2 frame, Vector2 front, ref Rng rng)
     {
         var h = frame.HalfExtents;
         AddFence(blocks, frame, front, gate: 2f, height: 1.4f);
@@ -136,7 +136,7 @@ public sealed partial class CityGenerator
         {
             var at = frame.ToWorld(new Vector2(-side * (h.X - 2.4f), h.Y - 2.4f));
             taken.Add(new Obb2(at, new Vector2(2.3f), frame.Yaw));
-            AddTree(blocks, at, frame.Yaw, rng, scale: 0.8f);
+            AddTree(blocks, at, frame.Yaw, ref rng, scale: 0.8f);
         }
 
         // Beds 1.2 m deep with 1 m paths, as long as fits (up to 4 m), the middle path to the gate kept clear.

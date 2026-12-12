@@ -102,7 +102,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A landmark's site half size, and how far the ground under it may fall.</summary>
-    private static (Vector2 Half, float Relief) LandmarkSize(MegastructureKind kind, Rng rng) => kind switch
+    private static (Vector2 Half, float Relief) LandmarkSize(MegastructureKind kind, ref Rng rng) => kind switch
     {
         MegastructureKind.BroadcastTower => (new Vector2(rng.Range(32f, 40f)), 8f),
         MegastructureKind.Arena => (new Vector2(rng.Range(62f, 70f), rng.Range(52f, 58f)), 7f),
@@ -146,7 +146,7 @@ public sealed partial class CityGenerator
             if (!LandmarkFits(kind, district)) continue;
             float yaw = ArterialHeadingNear(c) + turn;
             var sizeRng = new Rng(id);
-            var (half, relief) = LandmarkSize(kind, sizeRng);
+            var (half, relief) = LandmarkSize(kind, ref sizeRng);
 
             // Moved to the middle of the room between the arterials and highways either way; it must fit there.
             var big = KeepFromMain(new Rect2(c.X - 260f, c.Y - 260f, c.X + 260f, c.Y + 260f));

@@ -11,7 +11,7 @@ public sealed partial class CityGenerator
     /// an office by the gate, and in a big yard a crane with a magnet and a car crusher. A lane runs in
     /// from the gate.
     /// </summary>
-    private void AddJunkyard(List<Block> blocks, Obb2 frame, Vector2 front, Rng rng)
+    private void AddJunkyard(List<Block> blocks, Obb2 frame, Vector2 front, ref Rng rng)
     {
         var h = frame.HalfExtents;
         bool large = h.X >= 11f && h.Y >= 9f;
@@ -41,7 +41,7 @@ public sealed partial class CityGenerator
             if (Fits(craneBase, 0.5f))
             {
                 taken.Add(craneBase);
-                AddScrapCrane(blocks, frame, craneBase, rng);
+                AddScrapCrane(blocks, frame, craneBase, ref rng);
             }
 
             var crusher = Between(frame, -side * (h.X - 3.2f), -side * (h.X - 9.2f), -h.Y + 4.2f, -h.Y + 7f);
@@ -60,7 +60,7 @@ public sealed partial class CityGenerator
             var spot = Local(frame, x, x + 4f, -h.Y + 0.7f, -h.Y + 2.6f);
             if (!Fits(spot, 0.1f)) continue;
             taken.Add(spot);
-            AddCrushedStack(blocks, spot, rng, large ? rng.Range(2, 7) : rng.Range(1, 5));
+            AddCrushedStack(blocks, spot, ref rng, large ? rng.Range(2, 7) : rng.Range(1, 5));
         }
 
         // ...and the sides.
@@ -71,7 +71,7 @@ public sealed partial class CityGenerator
                 var spot = new Obb2(frame.ToWorld(new Vector2(side * (h.X - 1.5f), y + 2f)), new Vector2(2f, 0.95f), frame.Yaw + MathF.PI * 0.5f);
                 if (!Fits(spot, 0.1f)) continue;
                 taken.Add(spot);
-                AddCrushedStack(blocks, spot, rng, large ? rng.Range(2, 6) : rng.Range(1, 4));
+                AddCrushedStack(blocks, spot, ref rng, large ? rng.Range(2, 6) : rng.Range(1, 4));
             }
         }
 
@@ -124,7 +124,7 @@ public sealed partial class CityGenerator
                 var car = new Obb2(at, new Vector2(2.1f, 0.9f), rng.Range(0f, MathF.PI * 2f));
                 if (!Fits(car, 0.6f)) continue;
                 taken.Add(car);
-                AddWreck(blocks, car, rng);
+                AddWreck(blocks, car, ref rng);
             }
             else
             {
@@ -138,7 +138,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>Crushed cars stacked in a spot, each turned a little against the one under it.</summary>
-    private void AddCrushedStack(List<Block> blocks, Obb2 spot, Rng rng, int count)
+    private void AddCrushedStack(List<Block> blocks, Obb2 spot, ref Rng rng, int count)
     {
         float floor = Terrain.RangeUnder(spot).Low - 0.05f;
         for (int k = 0; k < count; k++)
@@ -151,7 +151,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A wrecked car: a body and a cabin, sometimes another wreck dumped on top.</summary>
-    private void AddWreck(List<Block> blocks, Obb2 car, Rng rng)
+    private void AddWreck(List<Block> blocks, Obb2 car, ref Rng rng)
     {
         float floor = Terrain.RangeUnder(car).Low - 0.05f;
         byte color = (byte)rng.Range(0, 6);
@@ -166,7 +166,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A scrapyard crane: a base and cab, a mast, a boom swung over the yard and a magnet hanging from it.</summary>
-    private void AddScrapCrane(List<Block> blocks, Obb2 frame, Obb2 craneBase, Rng rng)
+    private void AddScrapCrane(List<Block> blocks, Obb2 frame, Obb2 craneBase, ref Rng rng)
     {
         var at = craneBase.Center;
         var (low, high) = Terrain.RangeUnder(craneBase);
@@ -193,7 +193,7 @@ public sealed partial class CityGenerator
     /// A fenced yard of container stacks in rows two wide, aisles between them and a lane up the middle,
     /// a gantry crane straddling one row, light masts and a container office by the gate.
     /// </summary>
-    private void AddContainerYard(List<Block> blocks, Obb2 frame, Vector2 front, Rng rng)
+    private void AddContainerYard(List<Block> blocks, Obb2 frame, Vector2 front, ref Rng rng)
     {
         var h = frame.HalfExtents;
         AddFence(blocks, frame, front, gate: 8f);
@@ -297,12 +297,12 @@ public sealed partial class CityGenerator
         float truckSide = -officeSide;
         if (h.X >= Lane + 16.5f && !(gantryAtFront && gantrySide == truckSide) && rng.Chance(0.75f))
         {
-            AddTruck(blocks, frame.ToWorld(new Vector2(truckSide * (Lane + 8f), h.Y - 6.2f)), frame.Yaw + truckSide * MathF.PI * 0.5f, rng);
+            AddTruck(blocks, frame.ToWorld(new Vector2(truckSide * (Lane + 8f), h.Y - 6.2f)), frame.Yaw + truckSide * MathF.PI * 0.5f, ref rng);
         }
     }
 
     /// <summary>Transformers on pads in rows, each row under a steel gantry with insulators hanging to them, a control hut by the gate, warning signs on the fence.</summary>
-    private void AddSubstation(List<Block> blocks, Obb2 frame, Vector2 front, Rng rng)
+    private void AddSubstation(List<Block> blocks, Obb2 frame, Vector2 front, ref Rng rng)
     {
         var h = frame.HalfExtents;
         AddFence(blocks, frame, front, gate: 4f, height: 2.6f);
@@ -357,7 +357,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>Trucks parked at the back (containers, box trailers or bare chassis), a fuel canopy over two pump islands, an office.</summary>
-    private void AddTruckDepot(List<Block> blocks, Obb2 frame, Vector2 front, Rng rng)
+    private void AddTruckDepot(List<Block> blocks, Obb2 frame, Vector2 front, ref Rng rng)
     {
         var h = frame.HalfExtents;
         AddFence(blocks, frame, front, gate: 8f);
@@ -369,7 +369,7 @@ public sealed partial class CityGenerator
             for (float x = -h.X + 1.8f; x <= h.X - 1.8f; x += 3.6f)
             {
                 if (!rng.Chance(0.75f)) continue;
-                AddTruck(blocks, frame.ToWorld(new Vector2(x, -h.Y + 8.3f)), frame.Yaw, rng);
+                AddTruck(blocks, frame.ToWorld(new Vector2(x, -h.Y + 8.3f)), frame.Yaw, ref rng);
             }
         }
         else
@@ -378,7 +378,7 @@ public sealed partial class CityGenerator
             for (float x = -h.X + 1f; x + 15f <= h.X - 1f; x += 15.6f)
             {
                 if (!rng.Chance(0.8f)) continue;
-                AddTruck(blocks, frame.ToWorld(new Vector2(x + 7.5f, -h.Y + 2f)), frame.Yaw - MathF.PI * 0.5f, rng);
+                AddTruck(blocks, frame.ToWorld(new Vector2(x + 7.5f, -h.Y + 2f)), frame.Yaw - MathF.PI * 0.5f, ref rng);
             }
         }
 
@@ -417,7 +417,7 @@ public sealed partial class CityGenerator
     /// A truck 15 m long centered on <paramref name="at"/>, its cab toward local +Y of <paramref name="yaw"/>: a chassis, a
     /// load (a container, a box trailer, or nothing) and a cab with a dark windscreen.
     /// </summary>
-    private void AddTruck(List<Block> blocks, Vector2 at, float yaw, Rng rng)
+    private void AddTruck(List<Block> blocks, Vector2 at, float yaw, ref Rng rng)
     {
         var t = new Obb2(at, new Vector2(1.25f, 7.5f), yaw);
         var (low, high) = Terrain.RangeUnder(t);

@@ -16,7 +16,8 @@ public sealed partial class CityGenerator
         if (!rng.Chance(RuinsChance)) return;
 
         ulong id = Hash(WorldSeed, Salt.Ruins, r, s, 1);
-        var m = PlanSite(region, new Rng(id), MegastructureKind.RuinedTowers, id, DistrictType.Slag, 10f, 13f, 26f, 13f, 22f, 15, 34);
+        var siteRng = new Rng(id);
+        var m = PlanSite(region, ref siteRng, MegastructureKind.RuinedTowers, id, DistrictType.Slag, 10f, 13f, 26f, 13f, 22f, 15, 34);
         if (m is null || Clashes(m, found)) return;
         found.Add(new Megastructure
         {
@@ -90,7 +91,7 @@ public sealed partial class CityGenerator
                     var heap = new Obb2(shaft.ToWorld(new Vector2(rng.Range(-1f, 1f), rng.Range(-1f, 1f))), new Vector2(rng.Range(1f, 2f), rng.Range(0.8f, 1.8f)),
                         shaft.Yaw + rng.Range(-0.6f, 0.6f));
                     Add(blocks, heap, top - 0.3f, top + rng.Range(0.4f, 1.2f), BlockKind.Rubble);
-                    if (rng.Chance(0.6f)) AddTree(blocks, shaft.ToWorld(new Vector2(rng.Range(-1.5f, 1.5f), rng.Range(-1.5f, 1.5f))), shaft.Yaw, rng, top, rng.Range(0.6f, 0.9f));
+                    if (rng.Chance(0.6f)) AddTree(blocks, shaft.ToWorld(new Vector2(rng.Range(-1.5f, 1.5f), rng.Range(-1.5f, 1.5f))), shaft.Yaw, ref rng, top, rng.Range(0.6f, 0.9f));
                 }
             }
         }
@@ -115,7 +116,7 @@ public sealed partial class CityGenerator
             var at = f.ToWorld(local);
             if (towers.Any(t => t.Shrink(-2.5f * scale).Contains(at)) || planted.Any(p => Vector2.Distance(p, at) < 3.2f * scale)) continue;
             planted.Add(at);
-            AddTree(blocks, at, f.Yaw + rng.Range(0f, 1.5f), rng, null, scale);
+            AddTree(blocks, at, f.Yaw + rng.Range(0f, 1.5f), ref rng, null, scale);
         }
     }
 }

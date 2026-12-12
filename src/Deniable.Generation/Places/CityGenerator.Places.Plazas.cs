@@ -11,7 +11,7 @@ public sealed partial class CityGenerator
     /// planters along a path, or (corporate plazas) a giant screen with rows of benches facing it. Trees in planters
     /// at the corners, lamps along the edges, lit pylons at the way into a corporate plaza.
     /// </summary>
-    private void AddPlaza(List<Block> blocks, Obb2 frame, Rng rng, DistrictType district, byte variant)
+    private void AddPlaza(List<Block> blocks, Obb2 frame, ref Rng rng, DistrictType district, byte variant)
     {
         var h = frame.HalfExtents;
         bool large = h.X >= 11f && h.Y >= 11f;
@@ -25,18 +25,18 @@ public sealed partial class CityGenerator
         switch (variant)
         {
             case GrovePlaza:
-                AddGrove(blocks, frame, rng, seats);
+                AddGrove(blocks, frame, ref rng, seats);
                 cornerTrees = false;
                 break;
             case ScreenPlaza:
-                AddScreen(blocks, frame, rng, seats);
+                AddScreen(blocks, frame, ref rng, seats);
                 backCorners = false;
                 break;
             default:
             {
                 float reach = variant == FountainPlaza
-                    ? AddFountain(blocks, frame.ToWorld(middle), frame.Yaw, rng, large)
-                    : AddMonument(blocks, frame.ToWorld(middle), frame.Yaw, rng, large);
+                    ? AddFountain(blocks, frame.ToWorld(middle), frame.Yaw, ref rng, large)
+                    : AddMonument(blocks, frame.ToWorld(middle), frame.Yaw, ref rng, large);
 
                 // Benches on a ring around it, facing it.
                 int benches = large ? 6 : 3;
@@ -63,7 +63,7 @@ public sealed partial class CityGenerator
             {
                 var local = new Vector2(sx * (h.X - 2.8f), sy * (h.Y - 2.8f));
                 if (Vector2.Distance(local, middle) < ring + 3.2f || seats.Any(q => Vector2.Distance(q, local) < 2.4f)) continue;
-                AddPlanter(blocks, frame.ToWorld(local), 1.2f, frame.Yaw, rng);
+                AddPlanter(blocks, frame.ToWorld(local), 1.2f, frame.Yaw, ref rng);
             }
         }
 
@@ -102,7 +102,7 @@ public sealed partial class CityGenerator
     /// bowl and a spout on it.
     /// Returns how far it reaches from its center.
     /// </summary>
-    private float AddFountain(List<Block> blocks, Vector2 at, float yaw, Rng rng, bool large)
+    private float AddFountain(List<Block> blocks, Vector2 at, float yaw, ref Rng rng, bool large)
     {
         float r = large ? rng.Range(4f, 5.5f) : rng.Range(2.2f, 3f);
         var basin = new Obb2(at, new Vector2(r), yaw);
@@ -126,7 +126,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A grove: trees in planters on a grid, a path down the middle with benches along it facing in.</summary>
-    private void AddGrove(List<Block> blocks, Obb2 frame, Rng rng, List<Vector2> seats)
+    private void AddGrove(List<Block> blocks, Obb2 frame, ref Rng rng, List<Vector2> seats)
     {
         var h = frame.HalfExtents;
         var rows = new List<float>();
@@ -135,7 +135,7 @@ public sealed partial class CityGenerator
         foreach (float sx in new[] { -1f, 1f })
         foreach (float y in rows)
         {
-            AddPlanter(blocks, frame.ToWorld(new Vector2(sx * x, y)), 1f, frame.Yaw, rng, 0.9f);
+            AddPlanter(blocks, frame.ToWorld(new Vector2(sx * x, y)), 1f, frame.Yaw, ref rng, 0.9f);
         }
 
         // Benches along the path, between the rows of trees.
@@ -152,7 +152,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A giant screen at the back on two posts under a beam, rows of benches facing it.</summary>
-    private void AddScreen(List<Block> blocks, Obb2 frame, Rng rng, List<Vector2> seats)
+    private void AddScreen(List<Block> blocks, Obb2 frame, ref Rng rng, List<Vector2> seats)
     {
         var h = frame.HalfExtents;
         float w = MathF.Min(h.X - 4f, 9f), ys = -h.Y + 1.6f;
@@ -179,7 +179,7 @@ public sealed partial class CityGenerator
     /// A monument on a stepped plinth: an obelisk, a twisted stack of slabs, a giant statue raising a
     /// torch, or a corporate monolith with its logo lit on both faces. Returns how far it reaches from its center.
     /// </summary>
-    private float AddMonument(List<Block> blocks, Vector2 at, float yaw, Rng rng, bool large)
+    private float AddMonument(List<Block> blocks, Vector2 at, float yaw, ref Rng rng, bool large)
     {
         float half = large ? rng.Range(3.2f, 4.2f) : rng.Range(1.6f, 2.2f);
         int tiers = large ? 3 : 2;

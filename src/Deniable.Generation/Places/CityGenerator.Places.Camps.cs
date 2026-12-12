@@ -7,7 +7,7 @@ namespace Deniable.Generation;
 public sealed partial class CityGenerator
 {
     /// <summary>Tents pitched where they fit, lean-to tarps on poles, burning barrels, a shack or two, heaps.</summary>
-    private void AddCamp(List<Block> blocks, Obb2 frame, Rng rng)
+    private void AddCamp(List<Block> blocks, Obb2 frame, ref Rng rng)
     {
         var h = frame.HalfExtents;
         var taken = new List<Obb2>();
@@ -22,7 +22,7 @@ public sealed partial class CityGenerator
             return !taken.Any(t => box.Overlaps(t, -0.7f));
         }
 
-        Obb2 Somewhere(Vector2 half) => new(frame.ToWorld(new Vector2(rng.Range(-h.X, h.X), rng.Range(-h.Y, h.Y))), half, rng.Range(0f, MathF.PI * 2f));
+        Obb2 Somewhere(Vector2 half, ref Rng r) => new(frame.ToWorld(new Vector2(r.Range(-h.X, h.X), r.Range(-h.Y, h.Y))), half, r.Range(0f, MathF.PI * 2f));
 
         int tries = (int)(h.X * h.Y / 6f) + 6;
         for (int i = 0; i < tries; i++)
@@ -31,7 +31,7 @@ public sealed partial class CityGenerator
             if (roll < 0.45f)
             {
                 // A tent: two sloping sheets meeting at a ridge.
-                var tent = Somewhere(new Vector2(1.1f, 1.6f));
+                var tent = Somewhere(new Vector2(1.1f, 1.6f), ref rng);
                 if (!Fits(tent)) continue;
                 taken.Add(tent);
                 var (low, high) = Terrain.RangeUnder(tent);
@@ -43,7 +43,7 @@ public sealed partial class CityGenerator
             else if (roll < 0.65f)
             {
                 // A lean-to: a tarp on four poles.
-                var tarp = Somewhere(new Vector2(rng.Range(1f, 1.6f), rng.Range(1f, 1.4f)));
+                var tarp = Somewhere(new Vector2(rng.Range(1f, 1.6f), rng.Range(1f, 1.4f)), ref rng);
                 if (!Fits(tarp)) continue;
                 taken.Add(tarp);
                 var (low, high) = Terrain.RangeUnder(tarp);
@@ -60,7 +60,7 @@ public sealed partial class CityGenerator
             else if (roll < 0.85f)
             {
                 // A burning barrel.
-                var barrel = Somewhere(new Vector2(0.3f));
+                var barrel = Somewhere(new Vector2(0.3f), ref rng);
                 if (!Fits(barrel)) continue;
                 taken.Add(barrel);
                 var (low, high) = Terrain.RangeUnder(barrel);
@@ -69,7 +69,7 @@ public sealed partial class CityGenerator
             }
             else if (roll < 0.93f)
             {
-                var shack = Somewhere(new Vector2(rng.Range(1.2f, 2f), rng.Range(1f, 1.6f)));
+                var shack = Somewhere(new Vector2(rng.Range(1.2f, 2f), rng.Range(1f, 1.6f)), ref rng);
                 if (!Fits(shack)) continue;
                 taken.Add(shack);
                 var (low, high) = Terrain.RangeUnder(shack);
@@ -77,7 +77,7 @@ public sealed partial class CityGenerator
             }
             else
             {
-                var heap = Somewhere(new Vector2(rng.Range(0.6f, 1.4f), rng.Range(0.5f, 1.1f)));
+                var heap = Somewhere(new Vector2(rng.Range(0.6f, 1.4f), rng.Range(0.5f, 1.1f)), ref rng);
                 if (!Fits(heap)) continue;
                 taken.Add(heap);
                 float floor = Terrain.RangeUnder(heap).Low - 0.3f;
