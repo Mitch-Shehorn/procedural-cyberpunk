@@ -83,6 +83,8 @@ See README.md for setup and docs/design.md for the design direction.
     `FoundationDepth` below the lowest ground along their edges, so no gap shows.
   - Holes and covers come from the lot field (`UseOf`: what each lot became, decided from the
     lot alone and cached with its verdict) and the entrances, never from a neighbor's output.
+  - Areas and turns are measured from a nearby point, never from products of world coordinates: thousands
+    of meters out, rounding swallowed a small piece's whole area and dropped it, leaving holes in the ground.
   - Written without value tuples of vectors or tuple swaps: the optimizing .NET 8 JIT corrupted
     a `Vector3` swapped inside a tuple there, at random (only with full optimization). Tests
     and tools that compare runs should also run with `DOTNET_TieredCompilation=0`.
@@ -238,12 +240,22 @@ See README.md for setup and docs/design.md for the design direction.
   Water 9 to 15 m wide (`CanalWaterHalf`), `CanalDepth` deep, at a level `CanalDrop` under the lowest
   ground along it (floored to a meter); a 2.4 m quay each side `CanalQuayRise` (0.9 m) over the water,
   then a 0.6 m wall whose top follows the ground, railed; promenade paving and lamps along the top.
-  Nodes are straight joints (exactly two canals, same level and width, turn 0.45 rad or less: the pieces
-  run on, and share their crossings) or basins (walled squares at the highest level meeting, a weir
-  where a lower canal leaves). Streets meet canals at nodes: one that runs straight on across
-  (`RunsOnAcross`) is a bridge (`ThinStreetsOverCanals`: paving over canal ground 1 m thick, `AddBridge`:
-  soffit and railings; the walls under it drop below the slab and their parapets break); any other is
-  cut back until clear (`StopShortOfCanals`). Canal ends keep well clear of arterials, so no street
+  A node only one canal reaches is its terminus: the canal stops short of the streets there
+  (`TerminusRetreat`) and ends in a wall, and the streets meet as usual (`RoadNetwork.IsCanalNode` counts
+  two canals or more). Other nodes are straight joints (exactly two canals, same level and width, turn
+  0.45 rad or less: the pieces run on, and share their crossings) or basins: walled squares at the highest level meeting, turned to
+  whichever canal (or halfway between two) needs the smallest square, and big enough that every canal,
+  however slanted, passes out through the side it faces (`BasinYaws`, `BasinHalf`). Canals run on into
+  a basin to where their edges leave it (`ExitDistance`), so no ground is left between (a trim longer
+  than a segment carries on into the next); each opening is cut where its canal crosses the side, and
+  an opening down to a lower canal is closed by a weir from that canal's floor to just over the
+  basin's water. Boats and steps keep out of basins; promenades and lamps out of any canal ground.
+  Streets meet canals at nodes: one that runs straight on across (`RunsOnAcross`) is a bridge
+  (`ThinStreetsOverCanals`: paving over canal ground 1 m thick; `AddBridges`: a soffit and railings
+  following the street piece by piece wherever its slab reaches canal ground, stopping at a junction's
+  pad, which gets railings round its rim over the water instead; the walls under it drop below the slab
+  and their parapets break); any other is cut back until clear (`StopShortOfCanals`). Tests judge "in a
+  canal" by `CanalGroundNear` (the ground actually dug), not by the canal's centerline. Canal ends keep well clear of arterials, so no street
   ever meets an arterial over a canal. Canal ground is cut out of the ground mesh and kept clear by lots, entrances, highway pillars,
   hives and corporate sites. `Water` is drawn, not solid, and rests on its bed. `CanalTests`.
 - Lots keep clear of every street's sidewalks, crossing streets included (`ClearOfRoads`:
@@ -293,6 +305,9 @@ See README.md for setup and docs/design.md for the design direction.
 - `Main` shows `StartMenu` (seed text, `WorldSeeds.FromText`: letters and digits, case
   ignored), then builds a session (player, streamer, `LandmarkLayer`, HUD, `PauseMenu`, `Reporter`)
   and frees it on the way back.
+- Collision is the drawn triangles, except the sides of draped paving tiles (`ChunkMeshBuilder.IsPavingTile`:
+  roads, sidewalks, lanes, paving, highway decks), which are only joints and curbs of a few centimeters and,
+  collidable from both sides, could catch the player; only their tops collide.
 - Water uses its own shader (`ChunkMeshBuilder.WaterShader`: near black, glossy, rippled in world space);
   the environment (`Main.BuildEnvironment`) has screen-space reflections and a little glow for it.
 - `LandmarkLayer` draws landmarks within 1.5 km past the loaded chunks: their big blocks as

@@ -86,14 +86,15 @@ public static class CanalTests
     [Test]
     public static void StreetsCrossCanalsOnThinBridges()
     {
-        // Over the water a street's paving is a thin slab (a bridge), and a street only ends in a canal where the
-        // next one carries straight on across it: no dead end or junction stands in the water.
+        // Over a canal a street's paving is a thin slab (a bridge), and a street only ends over one where the next carries
+        // straight on across it: no dead end or junction of three stands over the water.
         int bridges = 0;
         foreach (ulong seed in Seeds)
         {
             var gen = new CityGenerator(Config, seed);
             var (canals, blocks) = Around(gen);
-            var water = canals.SelectMany(c => c.Segments.Select(s => Obb2.AlongSegment(s.A, s.B, WaterHalf(c) - 0.5f, 0f))).ToList();
+            float r = Radius * 64f;
+            var water = gen.CanalGroundNear(new Rect2(-r, -r, r, r)).Select(g => g.Shrink(0.5f)).ToList();
             foreach (var b in blocks.Where(b => b.IsDraped && b.Kind is BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane or BlockKind.Median))
             {
                 if (!water.Any(w => w.Overlaps(b.Footprint, 0f))) continue;
@@ -105,15 +106,14 @@ public static class CanalTests
                 if (b.Kind == BlockKind.Road) bridges++;
             }
 
-            float r = Radius * 64f;
             var streets = gen.Roads.EdgesNear(new Rect2(-r, -r, r, r), RoadClass.Local);
             var ends = new Dictionary<Vector2, int>();
             foreach (var e in streets)
             foreach (var p in new[] { e.Points[0], e.Points[^1] }) ends[p] = ends.GetValueOrDefault(p) + 1;
+            var dug = gen.CanalGroundNear(new Rect2(-r, -r, r, r));
             foreach (var (p, count) in ends)
             {
-                var c = canals.FirstOrDefault(c => c.Segments.Any(s => GeometryMath.DistanceToSegment(p, s.A, s.B) < Half(c)));
-                if (c is null) continue;
+                if (!dug.Any(g => g.Contains(p))) continue;
                 Assert.True(count == 2, $"seed {seed}: {count} street(s) end in a canal at {p}");
             }
         }
@@ -130,7 +130,11 @@ public static class CanalTests
         {
             var gen = new CityGenerator(Config, seed);
             var (canals, blocks) = Around(gen);
-            var overhead = blocks.Where(b => b.IsDraped && b.Kind is BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane or BlockKind.Median or BlockKind.Ledge).ToList();
+            float r = Radius * 64f;
+            var dug = gen.CanalGroundNear(new Rect2(-r, -r, r, r));
+            // (Over the canal itself: a canal stopping short of its terminus has no quays at its end.)
+            var overhead = blocks.Where(b => b.IsDraped && b.Kind is BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane or BlockKind.Median or BlockKind.Ledge
+                && dug.Any(g => g.Contains(b.Footprint.Center))).ToList();
             foreach (var canal in canals)
             {
                 float quay = canal.Heights[0] + RoadNetwork.CanalQuayRise;
@@ -191,4 +195,85 @@ public static class CanalTests
 
         Assert.True(found > 0, "no steps down to a quay");
     }
+
+    [Test]
+    public static void CanalsAreCutCleanlyOutOfTheGround()
+    {
+        // No ground is left in a canal: not where it meets a basin at a slant, not along the seams between its pieces.
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            float r = Radius * 64f;
+            var dug = gen.CanalGroundNear(new Rect2(-r, -r, r, r)).Select(g => g.Shrink(0.3f)).ToList();
+            for (int cz = -Radius; cz < Radius; cz++)
+            for (int cx = -Radius; cx < Radius; cx++)
+            {
+                var g = gen.PlanColumn(cx, cz).Ground;
+                for (int k = 0; k < g.Positions.Length; k += 3)
+                {
+                    var c = (g.Positions[k] + g.Positions[k + 1] + g.Positions[k + 2]) / 3f;
+                    var p = new Vector2(c.X, c.Z);
+                    Assert.True(!dug.Any(d => d.Contains(p)), $"seed {seed}: ground left in a canal at {p}");
+                }
+            }
+        }
+    }
+
+    [Test]
+    public static void BasinsStepDownToLowerCanalsOverWeirs()
+    {
+        // Where a basin stands higher than a canal leaving it, its water stops at a weir: none of it runs out over that
+        // canal's quays.
+        int checkedQuays = 0;
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var (canals, blocks) = Around(gen);
+            // (The strips of water through a basin's openings: inside a basin, its water rightly covers the drowned end of a
+            // lower canal running into it.)
+            var water = blocks.Where(b => b.Kind == BlockKind.Water && MathF.Min(b.Footprint.HalfExtents.X, b.Footprint.HalfExtents.Y) < 0.35f).ToList();
+            foreach (var canal in canals)
+            {
+                float quay = canal.Heights[0] + RoadNetwork.CanalQuayRise;
+                foreach (var strip in Strips(canal, WaterHalf(canal) + 0.3f, WaterHalf(canal) + RoadNetwork.CanalQuay - 0.3f))
+                foreach (var w in water.Where(w => w.Footprint.Overlaps(strip, 0f)))
+                {
+                    checkedQuays++;
+                    Assert.True(w.Bounds.Max.Y <= quay, $"seed {seed}: water {w.Bounds.Max.Y - quay:F1} m over a quay at {w.Footprint.Center}");
+                }
+            }
+        }
+
+        Assert.True(checkedQuays > 0, "no water near any quay to check");
+    }
+
+    [Test]
+    public static void DeadEndCanalsStopShortOfTheStreets()
+    {
+        // A canal that no other meets at a node stops short of the streets there, which meet on solid ground.
+        int termini = 0;
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var (canals, _) = Around(gen);
+            float r = Radius * 64f;
+            var all = gen.Roads.CanalsNear(new Rect2(-r - 200f, -r - 200f, r + 200f, r + 200f));
+            var dug = gen.CanalGroundNear(new Rect2(-r, -r, r, r));
+            var streets = gen.Roads.EdgesNear(new Rect2(-r, -r, r, r), RoadClass.Local);
+            streets.AddRange(gen.Roads.EdgesNear(new Rect2(-r, -r, r, r), RoadClass.Arterial));
+            foreach (var canal in canals)
+            foreach (var end in new[] { canal.Points[0], canal.Points[^1] })
+            {
+                if (all.Count(c => c.Points[0] == end || c.Points[^1] == end) != 1) continue;
+                termini++;
+                foreach (var e in streets.Where(e => e.Points[0] == end || e.Points[^1] == end))
+                {
+                    Assert.True(!dug.Any(g => g.Contains(end)), $"seed {seed}: a street meets the end of canal {canal.Id} over the water at {end}");
+                }
+            }
+        }
+
+        Assert.True(termini > 0, "no dead-end canals to check");
+    }
 }
+

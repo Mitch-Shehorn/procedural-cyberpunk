@@ -347,13 +347,18 @@ public static class GroundBuilder
         return result;
     }
 
+    /// <summary>
+    /// The polygon's area, measured from its first point: products of world coordinates (thousands of meters) would
+    /// lose a small piece's whole area to rounding and drop it, leaving a hole in the ground far from the origin.
+    /// </summary>
     private static float Area(List<Vector2> polygon)
     {
         float twice = 0f;
-        for (int k = 0; k < polygon.Count; k++)
+        var o = polygon[0];
+        for (int k = 1; k + 1 < polygon.Count; k++)
         {
-            var p = polygon[k];
-            var q = polygon[(k + 1) % polygon.Count];
+            var p = polygon[k] - o;
+            var q = polygon[k + 1] - o;
             twice += p.X * q.Y - q.X * p.Y;
         }
 

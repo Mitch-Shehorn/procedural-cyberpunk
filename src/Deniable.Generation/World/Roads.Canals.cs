@@ -172,11 +172,13 @@ public sealed partial class RoadNetwork
         }
     }
 
-    /// <summary>Whether a canal starts or ends at lattice node (i, j).</summary>
+    /// <summary>Whether canals meet at lattice node (i, j): two or more. (Where only one ends, it stops short of the streets
+    /// there, which meet as usual.)</summary>
     private bool IsCanalNode((int I, int J) node)
     {
         var (i, j) = node;
-        return Canal(0, i, j) is not null || Canal(0, i - 1, j) is not null || Canal(1, i, j) is not null || Canal(1, i, j - 1) is not null;
+        int count = (Canal(0, i, j) is null ? 0 : 1) + (Canal(0, i - 1, j) is null ? 0 : 1) + (Canal(1, i, j) is null ? 0 : 1) + (Canal(1, i, j - 1) is null ? 0 : 1);
+        return count >= 2;
     }
 
     /// <summary>Removes <paramref name="distance"/> meters from the polyline's end (keeping at least its first point and a little).</summary>
