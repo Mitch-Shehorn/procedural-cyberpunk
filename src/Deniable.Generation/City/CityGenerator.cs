@@ -189,7 +189,7 @@ public sealed partial class CityGenerator
         ThinStreetsOverCanals(blocks, canals);
         AddHighways(blocks, ownedRoads, chunk, highways, streets, reserved);
         AddCanals(blocks, chunk, canals, streets);
-        AddBridges(blocks, chunk, canals, streets);
+        AddBridges(blocks, chunk, canals);
 
         // 2. Massing
         var parking = new List<ParkingSite>();

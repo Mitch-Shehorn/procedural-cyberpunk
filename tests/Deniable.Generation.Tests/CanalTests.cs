@@ -220,31 +220,143 @@ public static class CanalTests
     }
 
     [Test]
-    public static void BasinsStepDownToLowerCanalsOverWeirs()
+    public static void CanalsStepDownIntoBasinsOverWeirs()
     {
-        // Where a basin stands higher than a canal leaving it, its water stops at a weir: none of it runs out over that
-        // canal's quays.
-        int checkedQuays = 0;
+        // A basin stands at the lowest level meeting it: no water anywhere stands over a canal's quays, and a higher canal
+        // holds its water back with a weir across its mouth, just over its water.
+        int checkedQuays = 0, weirs = 0;
         foreach (ulong seed in Seeds)
         {
             var gen = new CityGenerator(Config, seed);
             var (canals, blocks) = Around(gen);
-            // (The strips of water through a basin's openings: inside a basin, its water rightly covers the drowned end of a
-            // lower canal running into it.)
-            var water = blocks.Where(b => b.Kind == BlockKind.Water && MathF.Min(b.Footprint.HalfExtents.X, b.Footprint.HalfExtents.Y) < 0.35f).ToList();
+            var water = blocks.Where(b => b.Kind == BlockKind.Water).ToList();
+            var walls = blocks.Where(b => b.Kind == BlockKind.RetainingWall).ToList();
+            float r = Radius * 64f;
+            var all = gen.Roads.CanalsNear(new Rect2(-r - 200f, -r - 200f, r + 200f, r + 200f));
             foreach (var canal in canals)
             {
                 float quay = canal.Heights[0] + RoadNetwork.CanalQuayRise;
+                // (Clear of the nodes it shares: within a basin the canal has no quays.)
+                var shared = new[] { canal.Points[0], canal.Points[^1] }.Where(e => all.Count(c => c.Points[0] == e || c.Points[^1] == e) > 1).ToList();
                 foreach (var strip in Strips(canal, WaterHalf(canal) + 0.3f, WaterHalf(canal) + RoadNetwork.CanalQuay - 0.3f))
-                foreach (var w in water.Where(w => w.Footprint.Overlaps(strip, 0f)))
+                {
+                    if (shared.Any(e => Vector2.Distance(strip.Center, e) < Half(canal) * 3f)) continue;
+                    checkedQuays++;
+                    foreach (var w in water.Where(w => w.Footprint.Overlaps(strip, 0f)))
+                    {
+                        Assert.True(w.Bounds.Max.Y <= quay, $"seed {seed}: water {w.Bounds.Max.Y - quay:F1} m over a quay at {w.Footprint.Center}");
+                    }
+                }
+
+                // A basin's water stands no higher than the quays of any canal meeting it.
+                foreach (var node in shared)
+                foreach (var w in water.Where(w => Vector2.Distance(w.Footprint.Center, node) < 1f))
                 {
                     checkedQuays++;
-                    Assert.True(w.Bounds.Max.Y <= quay, $"seed {seed}: water {w.Bounds.Max.Y - quay:F1} m over a quay at {w.Footprint.Center}");
+                    Assert.True(w.Bounds.Max.Y <= quay, $"seed {seed}: the basin at {node} stands {w.Bounds.Max.Y - quay:F1} m over canal {canal.Id}'s quays");
+                }
+
+                foreach (var end in new[] { canal.Points[0], canal.Points[^1] })
+                {
+                    var meeting = all.Where(c => c.Points[0] == end || c.Points[^1] == end).ToList();
+                    if (meeting.Count < 2 || canal.Heights[0] <= meeting.Min(c => c.Heights[0]) + 0.01f) continue;
+                    weirs++;
+                    float top = canal.Heights[0] + 0.06f;
+                    bool found = walls.Any(w => MathF.Abs(w.Bounds.Max.Y - top) < 0.01f && Vector2.Distance(w.Footprint.Center, end) < Half(canal) * 3f);
+                    Assert.True(found, $"seed {seed}: canal {canal.Id} steps down into the basin at {end} without a weir");
                 }
             }
         }
 
         Assert.True(checkedQuays > 0, "no water near any quay to check");
+        Assert.True(weirs > 0, "no canal steps down into a basin");
+    }
+
+    [Test]
+    public static void CanalWaterIsHeldIn()
+    {
+        // Every side of a canal's (or basin's) water meets more water, or a wall, quay, weir or end wall at least as high:
+        // nowhere does it stop against bare earth (where the ground mesh ends there is nothing under it).
+        int faces = 0;
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var (_, blocks) = Around(gen);
+            float r = Radius * 64f - 40f;
+            var dug = gen.CanalGroundNear(new Rect2(-r, -r, r, r));
+            var water = blocks.Where(b => b.Kind == BlockKind.Water && dug.Any(g => g.Overlaps(b.Footprint, 0f))
+                && MathF.Abs(b.Footprint.Center.X) < r && MathF.Abs(b.Footprint.Center.Y) < r).ToList();
+            var holding = blocks.Where(b => b.Kind is BlockKind.RetainingWall or BlockKind.Water).ToList();
+            foreach (var w in water)
+            {
+                var f = w.Footprint;
+                float top = w.Bounds.Max.Y;
+                foreach (var (axis, half, along, length) in new[] { (f.AxisX, f.HalfExtents.X, f.AxisZ, f.HalfExtents.Y), (-f.AxisX, f.HalfExtents.X, f.AxisZ, f.HalfExtents.Y), (f.AxisZ, f.HalfExtents.Y, f.AxisX, f.HalfExtents.X), (-f.AxisZ, f.HalfExtents.Y, f.AxisX, f.HalfExtents.X) })
+                foreach (float t in new[] { -0.43f, 0.07f, 0.41f }) // (off the middles and quarters, where walls' tile joints fall)
+                {
+                    var face = f.Center + axis * half + along * (length * t);
+                    var inside = face - axis * 0.1f;
+                    var outside = face + axis * 0.3f;
+                    faces++;
+                    bool held = holding.Any(b => !b.Equals(w) && (b.Kind == BlockKind.Water
+                        ? b.Footprint.Contains(outside)
+                        : b.Bounds.Max.Y >= top - 0.01f && (b.Footprint.Contains(outside) || b.Footprint.Contains(inside))));
+                    Assert.True(held, $"seed {seed}: canal water open to the earth at {face} (water at {top:F1})");
+                }
+            }
+        }
+
+        Assert.True(faces > 0, "no canal water to check");
+    }
+
+    [Test]
+    public static void BridgesAreRailedOverTheWater()
+    {
+        // Along a bridge, the edge of the deck is railed wherever there is canal under it, except where another street or a
+        // junction's pad carries on from it (then the pad's rim is railed instead).
+        int points = 0;
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var (_, blocks) = Around(gen);
+            float r = Radius * 64f - 48f;
+            var area = new Rect2(-r, -r, r, r);
+            var dug = gen.CanalGroundNear(area);
+            var streets = gen.Roads.EdgesNear(area.Expand(40f), RoadClass.Local);
+            streets.AddRange(gen.Roads.EdgesNear(area.Expand(40f), RoadClass.Arterial));
+            var railings = blocks.Where(b => b.Kind == BlockKind.Railing).ToList();
+            var pads = new Dictionary<Vector2, float>();
+            foreach (var e in streets)
+            foreach (var end in new[] { e.Points[0], e.Points[^1] })
+            {
+                pads[end] = MathF.Max(pads.GetValueOrDefault(end), e.Width * 0.5f + Config.StreetSetback);
+            }
+
+            float Half(RoadEdge e) => e.Width * 0.5f + Config.StreetSetback;
+            foreach (var street in streets)
+            foreach (var s in street.Segments)
+            {
+                float length = Vector2.Distance(s.A, s.B);
+                if (length < 1f) continue;
+                var along = (s.B - s.A) / length;
+                var across = new Vector2(-along.Y, along.X);
+                for (float t = 0.5f; t < length - 0.5f; t += 0.5f)
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    var p = s.A + along * t + across * (side * (Half(street) - 0.2f));
+                    if (!area.Contains(p) || !dug.Any(g => g.Shrink(0.5f).Contains(p))) continue;
+                    // (Well clear of other streets and pads, where the railing turns or stops.)
+                    if (streets.Any(e => e.Segments.Any(g => GeometryMath.DistanceToSegment(p, g.A, g.B) < Half(e) + 0.5f) && !e.Equals(street))) continue;
+                    if (street.Segments.Any(g => g != s && GeometryMath.DistanceToSegment(p, g.A, g.B) < Half(street) - 0.5f)) continue;
+                    if (pads.Any(kv => Vector2.Distance(p, kv.Key) < kv.Value + 0.5f)) continue;
+                    points++;
+                    Assert.True(railings.Any(b => b.Footprint.Contains(p) || GeometryMath.DistanceToSegment(p, b.Footprint.Center - b.Footprint.AxisX * b.Footprint.HalfExtents.X, b.Footprint.Center + b.Footprint.AxisX * b.Footprint.HalfExtents.X) < 0.15f),
+                        $"seed {seed}: a bridge's edge over the water is not railed at {p}");
+                }
+            }
+        }
+
+        Assert.True(points > 0, "no bridge edges to check");
     }
 
     [Test]

@@ -41,6 +41,7 @@ Image names say what they show:
 | 24 | 2026-12-10 | [Canals and water](2026-12-10-24-canals/) | #27 |
 | 25 | 2026-12-11 | [Refactor and cleanup](2026-12-11-25-refactor/) | #28 |
 | 26 | 2026-12-11 | [Canal fixes](2026-12-11-26-canal-fixes/) | #29 |
+| 27 | 2026-12-11 | [Canal walls, weirs and bridge railings](2026-12-11-27-canal-walls/) | #30 |
 
 To add an entry, make the next numbered folder, drop the images in with the naming above,
 add a short README, and add a row to this table.
