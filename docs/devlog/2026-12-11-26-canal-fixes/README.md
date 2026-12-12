@@ -26,6 +26,23 @@ off a curving street.
   reaches canal ground, and a street crossing two canals or a basin gets one bridge.
 - Boats and steps keep out of basins.
 
-**Checks:** two new canal tests. One checks that no ground is left in a canal; it caught the wedges with the old canal
+**Second round** (more screenshots):
+- **Junctions over dead-end canals.** A canal ending at a node that no other canal reaches ran under the street junction
+  there. The junction's round pad then sat over the water, with railings for two streets of different widths ending
+  in odd places. Such a canal now stops short of the streets and ends in a wall, and the junction stands on solid
+  ground. Where a junction does sit over a canal (streets crossing at a basin or joint), the street railings stop at
+  its pad and railings run round the pad's rim over the water.
+- **Holes in the ground far from the origin** (seen beside an undercity entrance about 3.5 km out). Cutting a hole into
+  the ground clips its triangles into pieces, and a piece with no area is dropped. The area was computed from products
+  of world coordinates, and thousands of meters out, rounding swallowed a small piece's whole area. Real pieces of
+  ground were dropped, leaving holes beside pits, parking lots and canals. It is now measured from the piece's own
+  first point. Scans of three far-out spots find no holes.
+- **Getting stuck.** The stuck spot (a Corp Core street on a tilted hillside) has nothing unusual in it any more, and
+  the screenshot predates the canals and the refactor. The usual cause of being stuck on a mesh collider is hidden
+  seams, and the city had plenty. Every road and sidewalk tile was a 5 m-deep slab whose side faces, collidable from
+  both sides, can stand a few millimeters proud of the road where neighboring tiles meet. Paving tiles now collide
+  only with their tops (their sides are only joints and curbs of a few centimeters), so those seams are gone.
+
+**Checks:** three new canal tests (the third: dead-end canals stop short of the streets). One checks that no ground is left in a canal; it caught the wedges with the old canal
 ends put back. The other checks that no basin water runs out over a lower canal's quays. A sweep over about 1.1
-million ground triangles in three seeds finds none left in a canal. 83 tests pass in both JIT modes.
+million ground triangles in three seeds finds none left in a canal. 84 tests pass in both JIT modes.

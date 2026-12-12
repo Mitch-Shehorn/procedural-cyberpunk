@@ -66,7 +66,7 @@ public static class ChunkMeshBuilder
         foreach (var block in data.Blocks)
         {
             var surface = SurfaceFor(block.Kind, block.Style);
-            AddPrism(surface, block, !BlockKinds.RestsOnGround(block.Kind));
+            AddPrism(surface, block, !BlockKinds.RestsOnGround(block.Kind), solidSides: !IsPavingTile(block));
         }
 
         if (data.Ground.TriangleCount > 0) AddGround(SurfaceFor(BlockKind.Ground, GroundStyle), data.Ground);
@@ -75,7 +75,7 @@ public static class ChunkMeshBuilder
         int total = 0;
         foreach (var s in surfaces)
         {
-            if (!IsDrawnOnly(s.Kind)) total += s.Vertices.Count;
+            if (!IsDrawnOnly(s.Kind)) total += s.Solid.Count;
         }
 
         var faces = new Vector3[total];
@@ -86,8 +86,8 @@ public static class ChunkMeshBuilder
             if (s.Vertices.Count == 0) continue;
             if (!IsDrawnOnly(s.Kind))
             {
-                s.Vertices.CopyTo(faces, at);
-                at += s.Vertices.Count;
+                s.Solid.CopyTo(faces, at);
+                at += s.Solid.Count;
             }
 
             if (!IsSolidOnly(s.Kind))
@@ -147,14 +147,25 @@ public static class ChunkMeshBuilder
         public List<Vector3> Normals { get; } = new();
 
         public List<Vector2> Uvs { get; } = new();
+
+        /// <summary>The triangles collided with (three points each): all drawn ones but paving tiles' sides.</summary>
+        public List<Vector3> Solid { get; } = new();
     }
+
+    /// <summary>
+    /// A tile of draped paving: its sides are only joints between tiles and curbs a few centimeters high, so they are drawn
+    /// but not collided with. (Collidable from both sides and standing a few millimeters proud where neighboring tiles'
+    /// tops differ, they could catch the player.) Its top is all the player ever stands on.
+    /// </summary>
+    private static bool IsPavingTile(Block block) =>
+        block.IsDraped && block.Kind is BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane or BlockKind.Paving or BlockKind.HighwayDeck;
 
     /// <summary>
     /// A block as a solid with four footprint corners, each with its own top and underside
     /// height: a box, a wedge (ramp) or a draped slab (paving on a slope). The heights come
     /// from the generator (<see cref="Block.TopAt"/>, <see cref="Block.BottomAt"/>).
     /// </summary>
-    private static void AddPrism(SurfaceArrays surface, Block block, bool underside)
+    private static void AddPrism(SurfaceArrays surface, Block block, bool underside, bool solidSides = true)
     {
         // Footprint corners from the generator (already turned by the block's yaw), in local
         // order: (-x,-z), (+x,-z), (+x,+z), (-x,+z). Using the generator's own math keeps
@@ -194,11 +205,11 @@ public static class ChunkMeshBuilder
 
             if (tall[i] && tall[j])
             {
-                AddQuad(surface, outward, wall, bottom[i], bottom[j], top[j], top[i]);
+                AddQuad(surface, outward, wall, bottom[i], bottom[j], top[j], top[i], solidSides);
             }
             else
             {
-                AddTriangle(surface, outward, wall, bottom[i], bottom[j], tall[i] ? top[i] : top[j]);
+                AddTriangle(surface, outward, wall, bottom[i], bottom[j], tall[i] ? top[i] : top[j], solidSides);
             }
         }
     }
@@ -227,16 +238,17 @@ public static class ChunkMeshBuilder
         void Add(int v)
         {
             surface.Vertices.Add(new Vector3(p[v].X, p[v].Y, p[v].Z));
+            surface.Solid.Add(new Vector3(p[v].X, p[v].Y, p[v].Z));
             surface.Normals.Add(new Vector3(n[v].X, n[v].Y, n[v].Z));
             surface.Uvs.Add(Facade.PlainWallUv);
             surface.Colors.Add(CoverColor(ground.Covers[v]));
         }
     }
 
-    private static void AddQuad(SurfaceArrays surface, Vector3 facing, UvFrame uv, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    private static void AddQuad(SurfaceArrays surface, Vector3 facing, UvFrame uv, Vector3 a, Vector3 b, Vector3 c, Vector3 d, bool solid = true)
     {
-        AddTriangle(surface, facing, uv, a, b, c);
-        AddTriangle(surface, facing, uv, a, c, d);
+        AddTriangle(surface, facing, uv, a, b, c, solid);
+        AddTriangle(surface, facing, uv, a, c, d, solid);
     }
 
     /// <summary>How a face is textured: walls by distance along <see cref="Along"/> and height; flat faces (roofs) by one plain point.</summary>
@@ -248,7 +260,7 @@ public static class ChunkMeshBuilder
     private static readonly UvFrame Flat = new(Vector2.Zero, false);
 
     /// <summary>Adds a triangle wound so its front face points toward <paramref name="facing"/>.</summary>
-    private static void AddTriangle(SurfaceArrays surface, Vector3 facing, UvFrame uv, Vector3 a, Vector3 b, Vector3 c)
+    private static void AddTriangle(SurfaceArrays surface, Vector3 facing, UvFrame uv, Vector3 a, Vector3 b, Vector3 c, bool solid = true)
     {
         var cross = (b - a).Cross(c - a);
         if (cross.LengthSquared() < 1e-10f) return; // no area: nothing to draw
@@ -264,6 +276,13 @@ public static class ChunkMeshBuilder
         surface.Vertices.Add(a);
         surface.Vertices.Add(b);
         surface.Vertices.Add(c);
+        if (solid)
+        {
+            surface.Solid.Add(a);
+            surface.Solid.Add(b);
+            surface.Solid.Add(c);
+        }
+
         surface.Normals.Add(normal);
         surface.Normals.Add(normal);
         surface.Normals.Add(normal);
