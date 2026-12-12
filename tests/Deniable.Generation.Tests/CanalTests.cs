@@ -429,6 +429,85 @@ public static class CanalTests
     }
 
     [Test]
+    public static void NothingStandsInTheCanalSteps()
+    {
+        // Drain pipes and boats keep clear of the flights of steps up the canal walls and their landings.
+        int flights = 0;
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var (_, blocks) = Around(gen);
+            float r = Radius * 64f;
+            var dug = gen.CanalGroundNear(new Rect2(-r, -r, r, r));
+            var steps = blocks.Where(b => b.Kind == BlockKind.Stairs && dug.Any(g => g.Contains(b.Footprint.Center))).ToList();
+            var machines = blocks.Where(b => b.Kind == BlockKind.Machine && dug.Any(g => g.Contains(b.Footprint.Center))).ToList();
+            flights += steps.Count;
+            foreach (var m in machines)
+            foreach (var st in steps)
+            {
+                bool overlap = m.Footprint.Overlaps(st.Footprint, -0.02f) && m.Bounds.Min.Y < st.Bounds.Max.Y + 1.8f && m.Bounds.Max.Y > st.Bounds.Max.Y;
+                Assert.True(!overlap, $"seed {seed}: a {m.Kind} stands in canal steps at {m.Footprint.Center}");
+            }
+        }
+
+        Assert.True(flights > 0, "no canal steps to check");
+    }
+
+    [Test]
+    public static void BridgeSoffitsKeepOffTheSlabsSides()
+    {
+        // A bridge's slab (paving thinned to 1 m) has sides people see; the soffit under it must not share them, or the
+        // two flicker. (The general surface test leaves paving's sides out: elsewhere they are tile joints.) Only the
+        // soffit's outer sides count (between its own tiles they are hidden), and heights are compared where the two
+        // sides actually meet, not over their whole sloped length.
+        int sides = 0;
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var (_, blocks) = Around(gen);
+            float r = Radius * 64f;
+            var dug = gen.CanalGroundNear(new Rect2(-r, -r, r, r));
+            bool OverCanal(Block b) => dug.Any(g => g.Overlaps(b.Footprint, 0f));
+            var soffits = blocks.Where(b => b.Kind == BlockKind.Ledge && b.IsDraped && OverCanal(b)).ToList();
+            var slabs = blocks.Where(b => b.Kind is BlockKind.Road or BlockKind.Sidewalk or BlockKind.Lane && b.IsDraped && OverCanal(b)).ToList();
+            foreach (var soffit in soffits)
+            {
+                var c = soffit.Footprint.Corners();
+                for (int k = 0; k < 4; k++)
+                {
+                    Vector2 p = c[k], e = c[(k + 1) % 4];
+                    float length = Vector2.Distance(p, e);
+                    if (length < 0.05f) continue;
+                    var u = (e - p) / length;
+                    var outward = Vector2.Normalize((p + e) * 0.5f - soffit.Footprint.Center);
+                    if (soffits.Any(o => !o.Equals(soffit) && o.Footprint.Contains((p + e) * 0.5f + outward * 0.1f))) continue;
+                    sides++;
+                    foreach (var slab in slabs)
+                    {
+                        if (!SurfaceTests.Near(soffit, slab)) continue;
+                        var d = slab.Footprint.Corners();
+                        for (int m = 0; m < 4; m++)
+                        {
+                            Vector2 q = d[m], f = d[(m + 1) % 4];
+                            var n = new Vector2(-u.Y, u.X);
+                            if (MathF.Abs(Vector2.Dot(n, q - p)) > 0.002f || MathF.Abs(Vector2.Dot(n, f - p)) > 0.002f) continue;
+                            float s0 = Vector2.Dot(u, q - p), s1 = Vector2.Dot(u, f - p);
+                            float lo = MathF.Max(0f, MathF.Min(s0, s1)), hi = MathF.Min(length, MathF.Max(s0, s1));
+                            if (hi - lo < 0.02f) continue;
+                            float at = (lo + hi) * 0.5f, ta = at / length, tb = (at - s0) / (s1 - s0);
+                            float top = soffit.TopAt(k) + (soffit.TopAt((k + 1) % 4) - soffit.TopAt(k)) * ta;
+                            float bottom = slab.BottomAt(m) + (slab.BottomAt((m + 1) % 4) - slab.BottomAt(m)) * tb;
+                            Assert.True(top - bottom < 0.02f, $"seed {seed}: a soffit shares {top - bottom:F2} m of a bridge slab's side at {p + u * at}");
+                        }
+                    }
+                }
+            }
+        }
+
+        Assert.True(sides > 0, "no bridges to check");
+    }
+
+    [Test]
     public static void DeadEndCanalsStopShortOfTheStreets()
     {
         // A canal that no other meets at a node stops short of the streets there, which meet on solid ground.

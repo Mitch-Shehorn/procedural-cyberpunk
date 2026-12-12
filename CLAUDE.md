@@ -237,6 +237,8 @@ See README.md for setup and docs/design.md for the design direction.
   `Salt.Canals`; geometry in `CityGenerator.Canals.cs`): a canal takes a local street's lattice edge (the
   street there is left out) where its line's roll (`CanalLineChance`) and the waterfront noise
   (threshold by district) allow, off high ground, away from arterials (its ends well away) and landmarks.
+  Two candidates meeting at a node at less than 55° would leave a thin spit between tall walls: the weaker (by its own
+  roll) is left out (`TooSharp`, decided from candidates only, `CanalCandidate`, so there is no cycle).
   Water 9 to 15 m wide (`CanalWaterHalf`), `CanalDepth` deep, at a level `CanalDrop` under the lowest
   ground along it (floored to a meter); a 2.4 m quay each side `CanalQuayRise` (0.9 m) over the water,
   then a 0.6 m wall whose top follows the ground, railed; promenade paving and lamps along the top.
@@ -254,20 +256,26 @@ See README.md for setup and docs/design.md for the design direction.
   just over the canal's water. Which piece is a canal's first or last is asked of the shape (`IsFirst`, `IsLast`),
   never assumed to be on the end segments: a trim may take a whole segment. Out of the square a piece's quays (in four
   strips, so a slanted end steps finely), walls and parapets stop where their lines leave it (`PieceEnds`/`CanalEnds`).
-  Inside, `BasinChannels` says where each canal's channel runs (on past the node as far as the widest other canal
-  reaches): each canal's walls run on into the square while there is water beside them and until they reach another
-  channel, meeting the next canal's in a corner, and the corners behind them are filled solid to the ground in
-  half-meter cells (`AddBasinCorners`); where two canals meet, only the inside of the bend (the outside stays the
-  square's corner). The square's own parapets stand only where there is water inside them. Boats and steps keep out of basins; promenades and lamps out of any canal ground. Steps up a canal wall end on a
+  Inside, `BasinChannels` says where each canal's channel runs. Where three canals or more meet, each runs on past the
+  node as far as the widest other canal reaches, and each canal's walls run on into the square while there is water
+  beside them and until they reach another channel, meeting the next canal's in a corner. Where two meet, like a
+  mitered pipe, each runs to the line halving the angle between them (`Split`, `ToMiter`): walls meet on it (on the
+  outside of the bend each band reaches just past it), and a short wall on it closes the step where the widths differ.
+  Quays run on round the corners at the basin's level. The corners behind are filled solid to the ground in half-meter
+  cells (`AddBasinCorners`). The square's own parapets stand only where there is water inside them and stop at the
+  canals' wall bands; its opening strips reach 5 cm out of it (a side's local +Y is inward). Boats and steps keep out of basins; promenades and lamps out of any canal ground. Steps up a canal wall end on a
   landing level with the wall's top (`CanalLanding`, the parapet open beside it), railed on its open sides, with a
-  handrail up the flight.
+  handrail up the flight; drain pipes keep off the flights.
   Streets meet canals at nodes: one that runs straight on across (`RunsOnAcross`) is a bridge
   (`ThinStreetsOverCanals`: paving over canal ground 1 m thick; `AddBridges`: a soffit and railings
   following the street piece by piece wherever its slab reaches canal ground; the railings run along each edge of
   the deck over canal ground except where another street or a junction's pad carries on from it (streets as laid,
   square-ended: a round end would take in the pad), across the outside of each bend, and round a pad's rim where no
   street leaves it, judged from streets queried well beyond the column; street slabs have no underside, so soffits
-  also close the outside of bends and every pad over the water; the walls under it drop below the slab
+  also close the outside of bends and every pad over the water (3 cm wider and longer than the slab, a centimeter up
+  into it, `SoffitLift`, so the slab's sides never lie in theirs: `BridgeSoffitsKeepOffTheSlabsSides`); a crossing
+  counts only where its street's own segment reaches over the canal piece (`CanalCrossing.From`/`To`), so streets meeting
+  at a dead end's node lower no walls; the walls under it drop below the slab
   and their parapets break); any other is cut back until clear (`StopShortOfCanals`). Tests judge "in a
   canal" by `CanalGroundNear` (the ground actually dug), not by the canal's centerline. Canal ends keep well clear of arterials, so no street
   ever meets an arterial over a canal. Canal ground is cut out of the ground mesh and kept clear by lots, entrances, highway pillars,

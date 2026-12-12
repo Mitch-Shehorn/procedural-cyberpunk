@@ -25,6 +25,10 @@ public sealed partial class CityGenerator
     /// <summary>A weir's top stands this far over the water it holds back.</summary>
     private const float CanalWeirLip = 0.06f;
 
+    /// <summary>A bridge's soffit top, from the street surface: a centimeter up into the slab's underside (paving 3 cm
+    /// under the surface, then <see cref="BridgeSlab"/> thick), so the two share no more than that of their sides.</summary>
+    private const float SoffitLift = -BridgeSlab - 0.02f;
+
     /// <summary>The landing at the top of a flight of steps up a canal wall.</summary>
     private const float CanalLanding = 1.6f;
 
@@ -311,7 +315,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>A street crossing a canal: where on the canal's centerline, the street's direction and half width (out to its sidewalks' edges).</summary>
-    private readonly record struct CanalCrossing(Vector2 Point, Vector2 Along, float Half, float Sine);
+    private readonly record struct CanalCrossing(Vector2 Point, Vector2 Along, float Half, float Sine, Vector2 From, Vector2 To);
 
     private static List<CanalCrossing> CrossingsOf(RoadEdge canal, List<RoadEdge> streets, float setback)
     {
@@ -332,7 +336,7 @@ public sealed partial class CityGenerator
                 var along = Vector2.Normalize(s.B - s.A);
                 var canalAlong = Vector2.Normalize(c.B - c.A);
                 float sine = MathF.Max(0.35f, MathF.Abs(along.X * canalAlong.Y - along.Y * canalAlong.X));
-                found.Add(new CanalCrossing(p, along, street.Width * 0.5f + setback, sine));
+                found.Add(new CanalCrossing(p, along, street.Width * 0.5f + setback, sine, s.A, s.B));
             }
         }
 
@@ -438,7 +442,7 @@ public sealed partial class CityGenerator
         {
             float wallTop = AddCanalWall(blocks, shape, frame, index, cs, gaps, steps, ends, side);
             AddPromenade(blocks, frame, cs, gaps, streets, side, ref rng);
-            AddOutfall(blocks, frame, cs, gaps, side, wallTop, ends, ref rng);
+            AddOutfall(blocks, frame, cs, gaps, side, wallTop, ends, steps, ref rng);
             AddMooredBoat(blocks, shape, frame, cs, side, ref rng);
         }
 
@@ -555,8 +559,11 @@ public sealed partial class CityGenerator
     {
         float hx = frame.HalfExtents.X;
         var gaps = new CanalGaps(new List<(float, float)>(), new List<(float, float)>());
+        var piece = Local(frame, -hx, hx, -cs.Wall, cs.Wall);
         foreach (var c in crossings)
         {
+            // (Only a street piece actually over the piece: a dead end's streets meet beyond where it stops.)
+            if (!Obb2.AlongSegment(c.From, c.To, c.Half, 0f).Overlaps(piece, 0f)) continue;
             float x = frame.ToLocal(c.Point).X;
             float reach = c.Half / c.Sine + 1f;
             float skew = (cs.Wall + PromenadeWidth) * MathF.Abs(Vector2.Dot(c.Along, frame.AxisX)) / c.Sine;
@@ -664,7 +671,7 @@ public sealed partial class CityGenerator
     }
 
     /// <summary>An outfall pipe in one wall now and then, high over the quay.</summary>
-    private static void AddOutfall(List<Block> blocks, Obb2 frame, CanalSection cs, CanalGaps gaps, float side, float wallTop, CanalEnds ends, ref Rng rng)
+    private static void AddOutfall(List<Block> blocks, Obb2 frame, CanalSection cs, CanalGaps gaps, float side, float wallTop, CanalEnds ends, List<CanalSteps> steps, ref Rng rng)
     {
         if (!rng.Chance(0.3f)) return;
         float hx = frame.HalfExtents.X;
@@ -673,6 +680,7 @@ public sealed partial class CityGenerator
         float face = side * cs.Quay;
         if (hx < 1.5f || gaps.Bridges.Any(b => x > b.From && x < b.To) || wallTop <= cs.QuayTop + 3.4f) return;
         if (x < ends.From(face) + 1f || x > ends.To(face) - 1f) return;
+        if (steps.Any(f => f.Side == side && x > f.X - 1.5f && x < f.X + f.Run + CanalLanding + 1f)) return; // (nor over a flight of steps)
         Add(blocks, Local(frame, x - 0.5f, x + 0.5f, MathF.Min(face, face - side * 0.8f), MathF.Max(face, face - side * 0.8f)),
             cs.QuayTop + 2.2f, cs.QuayTop + 3f, BlockKind.Machine, 1);
     }
@@ -769,7 +777,8 @@ public sealed partial class CityGenerator
                 openings.Add((o0, o1));
                 // The water and bed run out to the square's edge to meet the canal's (a higher canal holds its water back
                 // with a weir across its own end: see AddCanalWeirs).
-                var strip = Local(side, o0, o1, -RoadNetwork.CanalWall * 0.5f, RoadNetwork.CanalWall * 0.5f);
+                // (Reaching 5 cm out of the square, off the plane of the canal's quays' ends there: the side's local +Y is inward.)
+                var strip = Local(side, o0, o1, -RoadNetwork.CanalWall * 0.5f - 0.05f, RoadNetwork.CanalWall * 0.5f);
                 Add(blocks, strip, floor, bed, BlockKind.Ledge);
                 Add(blocks, strip, bed, node.Level, BlockKind.Water);
             }
@@ -797,7 +806,7 @@ public sealed partial class CityGenerator
                 float r0 = t0 <= -h + 0.01f ? -h + RoadNetwork.CanalWall * 0.5f : t0 - 0.05f;
                 float r1 = t1 >= h - 0.01f ? h - RoadNetwork.CanalWall * 0.5f : t1 + 0.05f;
                 if (crossed || r1 - r0 <= 0.3f) continue;
-                foreach (var (a, b) in Runs(r1 - r0, t => !channels.Corner(node.Point + normal * (d - 1f) + tangent * (r0 + t), 0f), 0.25f))
+                foreach (var (a, b) in Runs(r1 - r0, t => !channels.Corner(node.Point + normal * (d - 1f) + tangent * (r0 + t), 0f) && !channels.OnWallBand(node.Point + normal * d + tangent * (r0 + t)), 0.25f))
                 {
                     if (b - a > 0.3f) AddDraped(blocks, Local(side, r0 + a, r0 + b, -0.05f, 0.05f), Terrain.SurfaceAt, 1.1f, BlockKind.Railing, 1.05f);
                 }
@@ -809,45 +818,85 @@ public sealed partial class CityGenerator
 
     /// <summary>
     /// Where the canals meeting a basin run through it: each canal's channel (its water and quays, out to its walls' inner
-    /// faces) from its side of the square in to the node and on past it as far as the widest other canal reaches, so a
-    /// T junction is the through canal with a branch, and a bend has a square outer corner.
+    /// faces) from its side of the square in to the node. Where three canals or more meet, each runs on past the node as far
+    /// as the widest other canal reaches, so a T junction is the through canal with a branch. Where two meet, like a
+    /// mitered pipe, each runs to the line halving the angle between them (<see cref="Split"/>), so a bend has its corners
+    /// on that line, and a change of width a step there.
     /// </summary>
     private sealed class BasinChannels
     {
         private readonly CanalNode _node;
         private readonly float[] _inner;   // each canal's half width out to its walls' inner faces
-        private readonly float[] _overrun; // how far past the node each channel runs
+        private readonly float[] _water;   // each canal's water half width (its quays' inner edges)
+        private readonly float[] _overrun; // how far past the node each channel runs (three canals or more)
 
         public BasinChannels(CanalNode node)
         {
             _node = node;
+            _water = node.Canals.Select(m => WaterHalfOf(m.Canal)).ToArray();
             _inner = node.Canals.Select(m => RoadNetwork.CanalHalf(WaterHalfOf(m.Canal)) - RoadNetwork.CanalWall).ToArray();
             _overrun = Enumerable.Range(0, _inner.Length).Select(i => Enumerable.Range(0, _inner.Length).Where(j => j != i).Select(j => _inner[j]).DefaultIfEmpty(0f).Max()).ToArray();
+            if (Miter) Split = Vector2.Normalize(node.Canals[0].Out - node.Canals[1].Out);
         }
 
         public int Count => _inner.Length;
 
-        /// <summary>
-        /// Whether <paramref name="p"/> is in a corner to fill: outside every channel and, where only two canals meet, on
-        /// the inside of the bend between them (the outside stays the square's corner: a bend's channels, slanted to the
-        /// square, would end there in steps).
-        /// </summary>
-        public bool Corner(Vector2 p, float grow) => !Water(p, grow) && (Count != 2 || Vector2.Dot(p - _node.Point, _node.Canals[0].Out + _node.Canals[1].Out) > 0f);
+        /// <summary>Two canals: mitered on the line through the node across <see cref="Split"/>.</summary>
+        public bool Miter => _inner.Length == 2;
 
-        /// <summary>Whether side <paramref name="side"/> (across canal <paramref name="i"/>, +1 to its left) runs along a
-        /// corner to fill: any side where three canals or more meet, only the inside of the bend where two do.</summary>
-        public bool WalledInside(int i, float side) => Count != 2 || Vector2.Dot(_node.Canals[1 - i].Out, GeometryMath.Perpendicular(_node.Canals[i].Out)) * side > 0f;
+        /// <summary>Where two canals meet: the normal of the line halving the angle between them, toward canal 0.</summary>
+        public Vector2 Split { get; }
 
         public float Inner(int i) => _inner[i];
 
+        public float WaterHalf(int i) => _water[i];
+
         public float Overrun(int i) => _overrun[i];
 
-        /// <summary>Whether <paramref name="p"/> is in canal <paramref name="i"/>'s channel, widened by <paramref name="grow"/>.</summary>
-        public bool In(int i, Vector2 p, float grow)
+        /// <summary>Which side of canal <paramref name="i"/> (+1 to its left) faces the other, where two meet.</summary>
+        public float InnerSide(int i) => Vector2.Dot(_node.Canals[1 - i].Out, GeometryMath.Perpendicular(_node.Canals[i].Out)) > 0f ? 1f : -1f;
+
+        /// <summary>Where two meet: whether <paramref name="p"/> is on canal <paramref name="i"/>'s side of the miter.</summary>
+        private bool OnSide(int i, Vector2 p, float grow) => !Miter || Vector2.Dot(p - _node.Point, i == 0 ? Split : -Split) >= -grow;
+
+        /// <summary>Whether <paramref name="p"/> is in canal <paramref name="i"/>'s channel, widened by <paramref name="grow"/>
+        /// (or, with <paramref name="core"/>, in its water, short of its quays).</summary>
+        public bool In(int i, Vector2 p, float grow, bool core = false)
         {
             var d = p - _node.Point;
             var o = _node.Canals[i].Out;
-            return Vector2.Dot(d, o) >= -_overrun[i] - grow && MathF.Abs(d.X * o.Y - d.Y * o.X) <= _inner[i] + grow;
+            float half = core ? _water[i] : _inner[i];
+            bool along = Miter ? OnSide(i, p, grow) : Vector2.Dot(d, o) >= -_overrun[i] - grow;
+            return along && MathF.Abs(d.X * o.Y - d.Y * o.X) <= half + grow;
+        }
+
+        /// <summary>Whether <paramref name="p"/> is in any canal's channel but <paramref name="except"/>'s.</summary>
+        public bool Water(Vector2 p, float grow, int except = -1, bool core = false)
+        {
+            for (int i = 0; i < _inner.Length; i++)
+            {
+                if (i != except && In(i, p, grow, core)) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Whether <paramref name="p"/> is in a corner to fill: outside every channel.</summary>
+        public bool Corner(Vector2 p, float grow) => !Water(p, grow);
+
+        /// <summary>Whether <paramref name="p"/> is on the band of some canal's wall where it runs out of the square
+        /// (beside its channel, on its own side of the node), which carries the canal's own parapet.</summary>
+        public bool OnWallBand(Vector2 p)
+        {
+            for (int i = 0; i < _inner.Length; i++)
+            {
+                var d = p - _node.Point;
+                var o = _node.Canals[i].Out;
+                float lat = MathF.Abs(d.X * o.Y - d.Y * o.X);
+                if (Vector2.Dot(d, o) > 0f && lat > _inner[i] - 0.05f && lat < _inner[i] + RoadNetwork.CanalWall + 0.05f) return true;
+            }
+
+            return false;
         }
 
         /// <summary>Whether <paramref name="p"/> is on the line of canal <paramref name="i"/>'s walls, beside its channel.</summary>
@@ -858,95 +907,162 @@ public sealed partial class CityGenerator
             return Vector2.Dot(d, o) >= -_overrun[i] - 0.6f && MathF.Abs(MathF.Abs(d.X * o.Y - d.Y * o.X) - _inner[i] - 0.3f) < 0.45f;
         }
 
-        /// <summary>Whether <paramref name="p"/> is in any canal's channel but <paramref name="except"/>'s.</summary>
-        public bool Water(Vector2 p, float grow, int except = -1)
+        /// <summary>Where two meet: how far along canal <paramref name="i"/> from the node its line <paramref name="y"/>
+        /// across (signed, +1 to its left) crosses the miter.</summary>
+        public float ToMiter(int i, float y)
         {
-            for (int i = 0; i < _inner.Length; i++)
-            {
-                if (i != except && In(i, p, grow)) return true;
-            }
-
-            return false;
+            var o = _node.Canals[i].Out;
+            var n = i == 0 ? Split : -Split;
+            return -y * Vector2.Dot(GeometryMath.Perpendicular(o), n) / MathF.Max(1e-3f, Vector2.Dot(o, n));
         }
     }
 
     /// <summary>
-    /// The corners of a basin outside its canals' channels. Each canal's walls run on into the square, from where its
-    /// pieces stop at the square's edge, as long as there is water on their inner side and they have not reached another
-    /// canal's channel: there they meet the next canal's walls in a corner. The corners behind them are filled in solid,
-    /// up to the ground (in half-meter cells, under a wall's back where they meet it), and the walls carry the parapet.
-    /// Under a bridge the walls and fill stay under the slab.
+    /// The corners of a basin outside its canals' channels. Each canal's walls and quays run on into the square from where
+    /// its pieces stop at the square's edge. Where three canals or more meet, they run on as long as there is water on
+    /// their inner side and they have not reached another canal's channel: there they meet the next canal's walls in a
+    /// corner. Where two meet, they run to the miter (on the outside of the bend just past it, so the two meet without a
+    /// gap), and a short wall closes the step on the miter where the two differ in width. The corners behind are filled
+    /// in solid, up to the ground (in half-meter cells, under a wall's back where they meet it), and the walls carry the
+    /// parapet. Under a bridge the walls and fill stay under the slab.
     /// </summary>
     private void AddBasinCorners(List<Block> blocks, CanalNode node, BasinChannels channels, List<CanalCrossing> crossings, float floor)
     {
         var sq = node.Square;
         float h = sq.HalfExtents.X, inner = h - RoadNetwork.CanalWall, wall = RoadNetwork.CanalWall;
+        float quayTop = node.Level + RoadNetwork.CanalQuayRise;
         bool UnderBridge(Vector2 p, float margin) => crossings.Any(c => MathF.Abs((p.X - c.Point.X) * c.Along.Y - (p.Y - c.Point.Y) * c.Along.X) < c.Half + margin);
 
         for (int i = 0; i < channels.Count; i++)
         {
             var o = node.Canals[i].Out;
             var across = GeometryMath.Perpendicular(o);
-            float qo = channels.Inner(i);
+            float qo = channels.Inner(i), wh = channels.WaterHalf(i);
             foreach (float side in new[] { -1f, 1f })
             {
-                if (!channels.WalledInside(i, side)) continue;
                 Vector2 At(float s, float y) => node.Point + o * s + across * (side * y);
-                // From where the wall's lines leave the square (as the piece's walls stop there), back toward the node.
-                float exitInner = ExitDistance(sq, At(0f, qo), o), exitOuter = ExitDistance(sq, At(0f, qo + wall), o);
+                float ExitAt(float y) => ExitDistance(sq, At(0f, y), o);
                 float back = ExitDistance(sq, At(0f, qo + wall * 0.5f), -o);
-                float end = MathF.Max(exitInner, exitOuter), stop = end;
-                for (float s = end; s > -back; s -= 0.1f)
+                float end = MathF.Max(ExitAt(qo), ExitAt(qo + wall)), backEnd = MathF.Min(ExitAt(qo + wall), ExitAt(qo + 2f * wall));
+                float quayEnd = MathF.Max(ExitAt(wh), ExitAt(qo));
+                float M(float y) => channels.ToMiter(i, side * y);
+                float stop, behindStop, railStop, quayStop;
+                bool outside = channels.Miter && side != channels.InnerSide(i);
+                if (outside)
                 {
-                    if (channels.Water(At(s, qo + wall * 0.5f), 0f, except: i) || !channels.Water(At(s, qo - 0.3f), 0f)) break;
-                    stop = s;
+                    // The outside of a bend: to the miter, each band as far as its further line reaches.
+                    stop = MathF.Min(M(qo), M(qo + wall));
+                    behindStop = MathF.Min(M(qo + wall), M(qo + 2f * wall));
+                    railStop = M(qo + 0.25f) - 0.05f;
+                    quayStop = MathF.Min(M(wh), M(qo));
                 }
-
-                if (end - stop < 0.1f) continue;
-                // The wall in pieces of at most 2 m (each under a bridge or not), a second band behind it to meet the
-                // fill's cells, and the parapet.
-                float backEnd = MathF.Min(ExitDistance(sq, At(0f, qo + wall), o), ExitDistance(sq, At(0f, qo + 2f * wall), o));
-                int pieces = Math.Max(1, (int)MathF.Ceiling((end - stop) / 2f));
-                for (int k = 0; k < pieces; k++)
+                else
                 {
-                    float s0 = stop + (end - stop) * k / pieces, s1 = stop + (end - stop) * (k + 1) / pieces;
-                    bool bridged = UnderBridge(At((s0 + s1) * 0.5f, qo + wall), 0.5f);
-                    float lift = bridged ? -BridgeSlab - 0.1f : 0.05f;
-                    var band = Obb2.AlongSegment(At(s0, qo + wall * 0.5f), At(s1, qo + wall * 0.5f), wall * 0.5f, 0f);
-                    AddDraped(blocks, band, Terrain.SurfaceAt, lift, BlockKind.RetainingWall, Terrain.RangeUnder(band).High + 0.05f - floor);
-                    float b1 = MathF.Min(s1, backEnd);
-                    if (b1 - s0 > 0.05f)
+                    stop = end;
+                    for (float s = end; s > -back; s -= 0.1f)
                     {
-                        var behind = Obb2.AlongSegment(At(s0, qo + wall * 1.5f), At(b1, qo + wall * 1.5f), wall * 0.5f, 0f);
-                        AddDraped(blocks, behind, Terrain.SurfaceAt, lift, BlockKind.RetainingWall, Terrain.RangeUnder(behind).High + 0.05f - floor);
+                        if (channels.Water(At(s, qo + wall * 0.5f), 0f, except: i) || !channels.Water(At(s, qo - 0.3f), 0f)) break;
+                        stop = s;
                     }
 
-                    // (Reaching 30 cm on at the corner, to meet the other wall's parapet line.)
-                    if (!bridged) AddDraped(blocks, Obb2.AlongSegment(At(k == 0 ? s0 - 0.3f : s0 - 0.05f, qo + 0.25f), At(s1 + 0.05f, qo + 0.25f), 0.05f, 0f), Terrain.SurfaceAt, 1.1f, BlockKind.Railing, 1.05f);
+                    behindStop = stop;
+                    railStop = stop - 0.3f; // (reaching 30 cm on at the corner, to meet the other wall's parapet line)
+                    if (channels.Miter)
+                    {
+                        quayStop = MathF.Max(M(wh), M(qo)); // (the inside of a bend: short of the other canal's water)
+                    }
+                    else
+                    {
+                        quayStop = quayEnd;
+                        for (float s = quayEnd; s > -back; s -= 0.1f)
+                        {
+                            if (channels.Water(At(s, wh + 0.05f), 0f, except: i, core: true)) break;
+                            quayStop = s;
+                        }
+                    }
                 }
+
+                stop = MathF.Max(stop, -back);
+                behindStop = MathF.Max(behindStop, -back);
+
+                // The quay, on round the corner at the basin's level. (Reaching 5 cm into the wall, off the plane of the
+                // bed's sides where the canal runs square to the basin.)
+                if (quayEnd - quayStop > 0.1f) Add(blocks, Obb2.AlongSegment(At(quayStop, (wh + qo + 0.05f) * 0.5f), At(quayEnd, (wh + qo + 0.05f) * 0.5f), (qo + 0.05f - wh) * 0.5f, 0f), floor, quayTop, BlockKind.RetainingWall);
+
+                // The wall in pieces of at most 2 m (each under a bridge or not), a second band behind it to meet the
+                // fill's cells, and the parapet.
+                void Band(float s0, float s1, float y, float half, bool rail)
+                {
+                    int pieces = Math.Max(1, (int)MathF.Ceiling((s1 - s0) / 2f));
+                    for (int k = 0; k < pieces; k++)
+                    {
+                        float a0 = s0 + (s1 - s0) * k / pieces, a1 = s0 + (s1 - s0) * (k + 1) / pieces;
+                        bool bridged = UnderBridge(At((a0 + a1) * 0.5f, qo + wall), 0.5f);
+                        if (rail)
+                        {
+                            if (!bridged) AddDraped(blocks, Obb2.AlongSegment(At(a0, y), At(a1, y), half, 0f), Terrain.SurfaceAt, 1.1f, BlockKind.Railing, 1.05f);
+                            continue;
+                        }
+
+                        var piece = Obb2.AlongSegment(At(a0, y), At(a1, y), half, 0f);
+                        AddDraped(blocks, piece, Terrain.SurfaceAt, bridged ? -BridgeSlab - 0.1f : 0.05f, BlockKind.RetainingWall, Terrain.RangeUnder(piece).High + 0.05f - floor);
+                    }
+                }
+
+                if (end - stop > 0.1f) Band(stop, end, qo + wall * 0.5f, wall * 0.5f, rail: false);
+                if (backEnd - behindStop > 0.1f) Band(behindStop, backEnd, qo + wall * 1.5f, wall * 0.5f, rail: false);
+                if (end + 0.05f - railStop > 0.3f) Band(railStop, end + 0.05f, qo + 0.25f, 0.05f, rail: true);
             }
         }
 
-        // Where a channel runs past the node into ground no other channel takes (a narrower canal meeting a wider one), a
-        // wall across its end. (Not where two meet: the outside of their bend stays open water.)
-        for (int i = 0; i < (channels.Count == 2 ? 0 : channels.Count); i++)
+        if (channels.Miter)
         {
-            var o = node.Canals[i].Out;
-            var across = GeometryMath.Perpendicular(o);
-            float qo = channels.Inner(i), a = -channels.Overrun(i);
-            Vector2 At(float s, float y) => node.Point + o * s + across * y;
-            float reach = qo + wall;
-            // (Not where another canal's wall already runs along it: the outside of a bend.)
-            bool AlongWall(Vector2 p) => Enumerable.Range(0, channels.Count).Any(j => j != i && channels.NearWall(j, p));
-            foreach (var (t0, t1) in Runs(2f * reach, t => !channels.Water(At(a - 0.3f, t - reach), 0f) && channels.Water(At(a + 0.3f, t - reach), 0f) && !AlongWall(At(a - 0.3f, t - reach)), 0.1f))
+            // Where two canals of different widths meet, a wall on the miter across the step, on the narrower one's side.
+            int narrow = channels.Inner(0) <= channels.Inner(1) ? 0 : 1, wide = 1 - narrow;
+            if (channels.Inner(wide) - channels.Inner(narrow) > 0.05f)
             {
-                float y0 = t0 - reach, y1 = t1 - reach;
-                if (y1 - y0 < 0.1f || !sq.Contains(At(a - wall, (y0 + y1) * 0.5f))) continue;
-                bool bridged = UnderBridge(At(a - wall, (y0 + y1) * 0.5f), 0.5f);
-                float lift = bridged ? -BridgeSlab - 0.1f : 0.05f;
-                var band = Obb2.AlongSegment(At(a - wall, y0), At(a - wall, y1), wall, 0f);
-                AddDraped(blocks, band, Terrain.SurfaceAt, lift, BlockKind.RetainingWall, Terrain.RangeUnder(band).High + 0.05f - floor);
-                if (!bridged) AddDraped(blocks, Obb2.AlongSegment(At(a - 0.25f, y0 - 0.05f), At(a - 0.25f, y1 + 0.05f), 0.05f, 0f), Terrain.SurfaceAt, 1.1f, BlockKind.Railing, 1.05f);
+                var toNarrow = narrow == 0 ? channels.Split : -channels.Split;
+                var miter = GeometryMath.Perpendicular(channels.Split);
+                foreach (float innerSide in new[] { 1f, -1f })
+                {
+                    Vector2 OnMiter(int i)
+                    {
+                        float side = innerSide * channels.InnerSide(i), y = side * channels.Inner(i);
+                        return node.Point + node.Canals[i].Out * channels.ToMiter(i, y) + GeometryMath.Perpendicular(node.Canals[i].Out) * y;
+                    }
+
+                    Vector2 a = OnMiter(narrow), b = OnMiter(wide);
+                    if (Vector2.Distance(a, b) < 0.1f || !sq.Contains(a) || !sq.Contains(b)) continue;
+                    var dir = Vector2.Normalize(b - a);
+                    bool bridged = UnderBridge((a + b) * 0.5f, 0.5f);
+                    var riser = Obb2.AlongSegment(a + toNarrow * wall, b + toNarrow * wall, wall, 0f);
+                    AddDraped(blocks, riser, Terrain.SurfaceAt, bridged ? -BridgeSlab - 0.1f : 0.05f, BlockKind.RetainingWall, Terrain.RangeUnder(riser).High + 0.05f - floor);
+                    if (!bridged) AddDraped(blocks, Obb2.AlongSegment(a + toNarrow * 0.25f - dir * 0.05f, b + toNarrow * 0.25f + dir * 0.05f, 0.05f, 0f), Terrain.SurfaceAt, 1.1f, BlockKind.Railing, 1.05f);
+                }
+            }
+        }
+        else
+        {
+            // Where a channel runs past the node into ground no other channel takes (a narrower canal meeting wider ones),
+            // a wall across its end.
+            for (int i = 0; i < channels.Count; i++)
+            {
+                var o = node.Canals[i].Out;
+                var across = GeometryMath.Perpendicular(o);
+                float qo = channels.Inner(i), a = -channels.Overrun(i);
+                Vector2 At(float s, float y) => node.Point + o * s + across * y;
+                float reach = qo + wall;
+                // (Not where another canal's wall already runs along it.)
+                bool AlongWall(Vector2 p) => Enumerable.Range(0, channels.Count).Any(j => j != i && channels.NearWall(j, p));
+                foreach (var (t0, t1) in Runs(2f * reach, t => !channels.Water(At(a - 0.3f, t - reach), 0f) && channels.Water(At(a + 0.3f, t - reach), 0f) && !AlongWall(At(a - 0.3f, t - reach)), 0.1f))
+                {
+                    float y0 = t0 - reach, y1 = t1 - reach;
+                    if (y1 - y0 < 0.1f || !sq.Contains(At(a - wall, (y0 + y1) * 0.5f))) continue;
+                    bool bridged = UnderBridge(At(a - wall, (y0 + y1) * 0.5f), 0.5f);
+                    var band = Obb2.AlongSegment(At(a - wall, y0), At(a - wall, y1), wall, 0f);
+                    AddDraped(blocks, band, Terrain.SurfaceAt, bridged ? -BridgeSlab - 0.1f : 0.05f, BlockKind.RetainingWall, Terrain.RangeUnder(band).High + 0.05f - floor);
+                    if (!bridged) AddDraped(blocks, Obb2.AlongSegment(At(a - 0.25f, y0 - 0.05f), At(a - 0.25f, y1 + 0.05f), 0.05f, 0f), Terrain.SurfaceAt, 1.1f, BlockKind.Railing, 1.05f);
+                }
             }
         }
 
@@ -1071,9 +1187,9 @@ public sealed partial class CityGenerator
                 var before = street.Segments[k - 1];
                 var turnFrom = Vector2.Normalize(before.B - before.A);
                 if (Obb2.Joint(before.A, s.A, s.B, half) is not { } joint) continue;
-                if (chunk.Contains(s.A) && joint.Corners().Append(joint.Center).Any(OverCanal))
+                if (chunk.Contains(s.A) && joint.Corners().Append(joint.Center).Any(OverCanal) && Obb2.Joint(before.A, s.A, s.B, half + 0.03f) is { } under)
                 {
-                    AddDraped(blocks, joint, Roads.StreetHeight, -BridgeSlab + 0.05f, BlockKind.Ledge, 0.6f);
+                    AddDraped(blocks, under, Roads.StreetHeight, SoffitLift, BlockKind.Ledge, 0.6f);
                 }
 
                 float outside = turnFrom.X * along.Y - turnFrom.Y * along.X > 0f ? -1f : 1f;
@@ -1097,7 +1213,7 @@ public sealed partial class CityGenerator
             if (!chunk.Contains(center) || !bounds.Any(b => b.Overlaps(Rect2.Around(center, center, radius)))) continue;
             // A pad over the water gets a soffit under it like the streets', and railings round its rim.
             bool padOver = OverCanal(center) || Enumerable.Range(0, 16).Any(k => OverCanal(center + new Vector2(MathF.Cos(k * MathF.PI / 8f), MathF.Sin(k * MathF.PI / 8f)) * radius));
-            if (padOver) AddRoundPad(blocks, center, Roads.StreetHeight, -BridgeSlab + 0.05f, radius, BlockKind.Ledge, 0.6f);
+            if (padOver) AddRoundPad(blocks, center, Roads.StreetHeight, SoffitLift, radius + 0.03f, BlockKind.Ledge, 0.6f);
             AddPadRailings(blocks, center, radius, p => OverCanal(p) && !InStreet(p, 0.05f) && !InPad(p, center));
         }
     }
@@ -1150,7 +1266,8 @@ public sealed partial class CityGenerator
     private void AddBridgeSoffit(List<Block> blocks, Rect2 chunk, Vector2 a, Vector2 b, float half)
     {
         if (Vector2.Distance(a, b) < 0.3f || !chunk.Contains((a + b) * 0.5f)) return;
-        AddDraped(blocks, Obb2.AlongSegment(a, b, half, 0f), Roads.StreetHeight, -BridgeSlab + 0.05f, BlockKind.Ledge, 0.6f);
+        // (3 cm wider and longer than the slab, so the slab's sides stand inside it rather than in the plane of its own.)
+        AddDraped(blocks, Obb2.AlongSegment(a, b, half + 0.03f, 0.03f), Roads.StreetHeight, SoffitLift, BlockKind.Ledge, 0.6f);
     }
 
     /// <summary>One piece of a bridge's railings, owned by the column holding its middle.</summary>
