@@ -44,6 +44,7 @@ Image names say what they show:
 | 27 | 2026-12-11 | [Canal walls, weirs and bridge railings](2026-12-11-27-canal-walls/) | #30 |
 | 28 | 2026-12-11 | [Canal polish: bridges, joints, corners and steps](2026-12-11-28-canal-polish/) | #31 |
 | 29 | 2026-12-11 | [Canal seams: mitered bends, towpaths round corners](2026-12-11-29-canal-seams/) | #32 |
+| 30 | 2026-12-11 | [Canals rebuilt from their outline, round pools](2026-12-11-30-canal-outline/) | #33 |
 
 To add an entry, make the next numbered folder, drop the images in with the naming above,
 add a short README, and add a row to this table.
