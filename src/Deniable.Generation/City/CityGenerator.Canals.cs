@@ -588,9 +588,8 @@ public sealed partial class CityGenerator
         return false;
     }
 
-    /// <summary>A basin where canals meet, turn, end or change level: bed and water at the node's (highest) level, walled
-    /// on every side, or part of a side, that no canal leaves through. (It stands at the lowest level meeting it; higher
-    /// canals end in weirs.)</summary>
+    /// <summary>A basin where canals meet, turn, end or change level: bed and water at the node's level (the lowest meeting
+    /// it: higher canals end in weirs), walled on every side, or part of a side, that no canal leaves through.</summary>
     private void AddBasin(List<Block> blocks, CanalNode node, List<RoadEdge> streets)
     {
         var sq = node.Square;
