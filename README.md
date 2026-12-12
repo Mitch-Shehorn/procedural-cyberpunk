@@ -60,7 +60,13 @@ game/                          Godot project: scenes, scripts, assets
   scripts/ui/                  start menu, pause menu, report key, settings
   export_presets.cfg           Windows export (used by .github/workflows/release.yml)
 src/Deniable.Generation/       engine-free city generator (no Godot types)
-tests/Deniable.Generation.Tests/  determinism and layout tests
+  Core/                        blocks, geometry, hashing, random streams, noise, config
+  World/                       districts, terrain, ground mesh, roads and canals
+  City/                        the column pipeline: streets, canals, lots, buildings, parking,
+                               catwalks, entrances, and shared shapes and street furniture
+  Places/                      places to find: plazas, markets, yards, construction sites, ...
+  Megastructures/              hive blocks, corporate megastructures, ruins, landmarks
+tests/Deniable.Generation.Tests/  determinism, layout and feature tests (one file per area)
 docs/                          design notes
 ```
 
