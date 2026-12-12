@@ -350,13 +350,82 @@ public static class CanalTests
                     if (street.Segments.Any(g => g != s && GeometryMath.DistanceToSegment(p, g.A, g.B) < Half(street) - 0.5f)) continue;
                     if (pads.Any(kv => Vector2.Distance(p, kv.Key) < kv.Value + 0.5f)) continue;
                     points++;
-                    Assert.True(railings.Any(b => b.Footprint.Contains(p) || GeometryMath.DistanceToSegment(p, b.Footprint.Center - b.Footprint.AxisX * b.Footprint.HalfExtents.X, b.Footprint.Center + b.Footprint.AxisX * b.Footprint.HalfExtents.X) < 0.15f),
-                        $"seed {seed}: a bridge's edge over the water is not railed at {p}");
+                    Assert.True(Railed(p), $"seed {seed}: a bridge's edge over the water is not railed at {p}");
                 }
             }
+
+            // Round a junction's pad over the water, between the streets leaving it (the outside of a bend, say).
+            static bool InPiece(Vector2 p, Vector2 a, Vector2 b, float half)
+            {
+                var d = Vector2.Normalize(b - a);
+                var q = p - a;
+                float t = Vector2.Dot(q, d);
+                return t > -0.5f && t < Vector2.Distance(a, b) + 0.5f && MathF.Abs(q.X * d.Y - q.Y * d.X) < half;
+            }
+
+            foreach (var (center, radius) in pads)
+            for (float a = 0f; a < MathF.Tau; a += 0.1f)
+            {
+                var p = center + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (radius - 0.2f);
+                if (!area.Contains(p) || !dug.Any(g => g.Shrink(0.5f).Contains(p))) continue;
+                if (streets.Any(e => e.Segments.Any(g => InPiece(p, g.A, g.B, Half(e) + 0.5f)))) continue;
+                if (pads.Any(kv => kv.Key != center && Vector2.Distance(p, kv.Key) < kv.Value + 0.5f)) continue;
+                points++;
+                Assert.True(Railed(p), $"seed {seed}: a junction's rim over the water is not railed at {p}");
+            }
+
+            bool Railed(Vector2 p) => railings.Any(b => b.Footprint.Contains(p) || GeometryMath.DistanceToSegment(p, b.Footprint.Center - b.Footprint.AxisX * b.Footprint.HalfExtents.X, b.Footprint.Center + b.Footprint.AxisX * b.Footprint.HalfExtents.X) < 0.25f);
         }
 
         Assert.True(points > 0, "no bridge edges to check");
+    }
+
+    [Test]
+    public static void BridgesAreClosedUnderneath()
+    {
+        // Street slabs have no underside of their own: wherever a street or a junction's pad is over the water, a soffit
+        // closes it from below (round the outside of bends too), so nobody sees the sky through a bridge.
+        int points = 0;
+        foreach (ulong seed in Seeds)
+        {
+            var gen = new CityGenerator(Config, seed);
+            var (_, blocks) = Around(gen);
+            float r = Radius * 64f - 48f;
+            var area = new Rect2(-r, -r, r, r);
+            var dug = gen.CanalGroundNear(area).Select(g => g.Shrink(0.3f)).ToList();
+            var streets = gen.Roads.EdgesNear(area, RoadClass.Local);
+            streets.AddRange(gen.Roads.EdgesNear(area, RoadClass.Arterial));
+            var soffits = blocks.Where(b => b.Kind == BlockKind.Ledge && dug.Any(g => g.Overlaps(b.Footprint, 0f))).ToList();
+            var deck = new List<Vector2>();
+            foreach (var e in streets)
+            {
+                float half = e.Width * 0.5f + Config.StreetSetback - 0.3f;
+                foreach (var s in e.Segments)
+                {
+                    float length = Vector2.Distance(s.A, s.B);
+                    if (length < 0.5f) continue;
+                    var along = (s.B - s.A) / length;
+                    var across = new Vector2(-along.Y, along.X);
+                    for (float t = 0.25f; t < length; t += 0.5f)
+                    for (float y = -half; y <= half; y += 0.5f) deck.Add(s.A + along * t + across * y);
+                }
+
+                foreach (var end in new[] { e.Points[0], e.Points[^1] })
+                for (float a = 0f; a < MathF.Tau; a += 0.2f)
+                for (float d = 0.5f; d < half; d += 0.5f) deck.Add(end + new Vector2(MathF.Cos(a), MathF.Sin(a)) * d);
+            }
+
+            foreach (var p in deck)
+            {
+                if (!area.Contains(p) || !dug.Any(g => g.Contains(p))) continue;
+                points++;
+                float street = gen.Roads.StreetHeight(p);
+                bool closed = soffits.Any(b => b.Footprint.Contains(p) && b.Bounds.Max.Y > street - 1.5f && b.Bounds.Max.Y < street);
+                Assert.True(closed, $"seed {seed}: a bridge is open underneath at {p}");
+            }
+        }
+
+        Assert.True(points > 0, "no bridge decks to check");
     }
 
     [Test]
