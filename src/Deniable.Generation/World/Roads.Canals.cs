@@ -50,6 +50,59 @@ public sealed partial class RoadNetwork
     /// <summary>From a canal's centerline to the outside of its walls.</summary>
     public static float CanalHalf(float waterHalf) => waterHalf + CanalQuay + CanalWall;
 
+    /// <summary>A canal's half width out to its walls' outer faces, from the width its plan gave it.</summary>
+    private static float CanalHalfOf(RoadEdge canal) => CanalHalf(canal.Width * 0.5f - 1f - CanalQuay - CanalWall);
+
+    /// <summary>
+    /// The radius of the round pool where <paramref name="meeting"/> canals meet (each with its direction out of the
+    /// node): a little wider than the widest, and wider still where one stands higher than the lowest. That one ends in a weir where its
+    /// strip leaves the pool, far enough out that its water is clear of every other canal's strip (with a meter to spare).
+    /// </summary>
+    public static float CanalPoolRadius(IReadOnlyList<(RoadEdge Canal, Vector2 Out)> meeting)
+    {
+        float level = meeting.Min(m => m.Canal.Heights[0]);
+        float radius = meeting.Max(m => CanalHalfOf(m.Canal)) + 0.25f; // (a little wider, so no canal's side runs along one of the pool's)
+        foreach (var (canal, u) in meeting)
+        {
+            if (canal.Heights[0] <= level + 0.01f) continue;
+            float half = CanalHalfOf(canal), clear = 0f;
+            foreach (var (other, v) in meeting)
+            {
+                if (!ReferenceEquals(other, canal)) clear = MathF.Max(clear, StripReach(u, half, v, CanalHalfOf(other)));
+            }
+
+            float reach = clear + 1f;
+            radius = MathF.Max(radius, MathF.Sqrt(reach * reach + half * half));
+        }
+
+        return radius;
+    }
+
+    /// <summary>
+    /// How far along direction <paramref name="u"/> a strip leaving the same point along <paramref name="v"/> (half width
+    /// <paramref name="halfV"/>) reaches within the band <paramref name="halfU"/> either side of <paramref name="u"/>: the
+    /// farthest corner of the two strips' overlap, measured from the shared point.
+    /// </summary>
+    private static float StripReach(Vector2 u, float halfU, Vector2 v, float halfV)
+    {
+        static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
+        var n = new Vector2(-v.Y, v.X);
+        float reach = 0f, uv = Cross(u, v);
+        foreach (float sigma in new[] { -1f, 1f })
+        {
+            var start = n * (sigma * halfV); // the strip's end corners, at the shared point
+            if (MathF.Abs(Cross(u, start)) <= halfU) reach = MathF.Max(reach, Vector2.Dot(start, u));
+            if (MathF.Abs(uv) < 1e-4f) continue;
+            foreach (float rho in new[] { -1f, 1f })
+            {
+                float t = (rho * halfU - Cross(u, start)) / uv; // where the strip's side crosses the band's side
+                if (t >= 0f) reach = MathF.Max(reach, Vector2.Dot(start + v * t, u));
+            }
+        }
+
+        return reach;
+    }
+
     /// <summary>
     /// Canals touching <paramref name="area"/>. A canal takes the line of a local street (row or column of the
     /// lattice, node to node, straight) in a waterfront quarter: a low-frequency noise over the city, more of it in
@@ -202,12 +255,19 @@ public sealed partial class RoadNetwork
     {
         var (i, j) = node;
         var canals = new[] { Canal(0, i, j), Canal(0, i - 1, j), Canal(1, i, j), Canal(1, i, j - 1) }.OfType<RoadEdge>().ToList();
+
+        // The pool where they meet (see CityGenerator.Canals.cs): its center and radius.
+        var center = Node(RoadClass.Local, i, j);
+        var meeting = canals.Select(c => (c, Vector2.Normalize((c.Points[0] == center ? c.Points[1] : c.Points[^2]) - center))).ToList();
+        float pool = CanalPoolRadius(meeting);
+
         TrimEnd(points, CanalReach);
-        for (int k = 0; k < 20 && points.Count > 1; k++)
+        for (int k = 0; k < 40 && points.Count > 1; k++)
         {
             var end = points[^1];
-            bool clear = canals.All(c => c.Segments.All(sg =>
-                GeometryMath.DistanceToSegment(end, sg.A, sg.B) >= c.Width * 0.5f + width * 0.5f + 4f)); // (its 3 m sidewalks and a meter)
+            float keep = width * 0.5f + 4f; // (its 3 m sidewalks and a meter)
+            bool clear = Vector2.Distance(end, center) >= pool + keep && canals.All(c => c.Segments.All(sg =>
+                GeometryMath.DistanceToSegment(end, sg.A, sg.B) >= c.Width * 0.5f + keep));
             if (clear) break;
             TrimEnd(points, 2f);
         }

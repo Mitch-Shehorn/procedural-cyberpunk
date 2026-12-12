@@ -199,7 +199,7 @@ public static class CanalTests
     [Test]
     public static void CanalsAreCutCleanlyOutOfTheGround()
     {
-        // No ground is left in a canal: not where it meets a basin at a slant, not along the seams between its pieces.
+        // No ground is left in a canal: not where it meets a pool at a slant, not along the seams between its pieces.
         foreach (ulong seed in Seeds)
         {
             var gen = new CityGenerator(Config, seed);
@@ -220,9 +220,9 @@ public static class CanalTests
     }
 
     [Test]
-    public static void CanalsStepDownIntoBasinsOverWeirs()
+    public static void CanalsStepDownIntoPoolsOverWeirs()
     {
-        // A basin stands at the lowest level meeting it: no water anywhere stands over a canal's quays, and a higher canal
+        // A pool stands at the lowest level meeting it: no water anywhere stands over a canal's quays, and a higher canal
         // holds its water back with a weir across its mouth, just over its water.
         int checkedQuays = 0, weirs = 0;
         foreach (ulong seed in Seeds)
@@ -236,7 +236,7 @@ public static class CanalTests
             foreach (var canal in canals)
             {
                 float quay = canal.Heights[0] + RoadNetwork.CanalQuayRise;
-                // (Clear of the nodes it shares: within a basin the canal has no quays.)
+                // (Clear of the nodes it shares: within a pool the canal has no quays.)
                 var shared = new[] { canal.Points[0], canal.Points[^1] }.Where(e => all.Count(c => c.Points[0] == e || c.Points[^1] == e) > 1).ToList();
                 foreach (var strip in Strips(canal, WaterHalf(canal) + 0.3f, WaterHalf(canal) + RoadNetwork.CanalQuay - 0.3f))
                 {
@@ -248,12 +248,12 @@ public static class CanalTests
                     }
                 }
 
-                // A basin's water stands no higher than the quays of any canal meeting it.
+                // A pool's water stands no higher than the quays of any canal meeting it.
                 foreach (var node in shared)
                 foreach (var w in water.Where(w => Vector2.Distance(w.Footprint.Center, node) < 1f))
                 {
                     checkedQuays++;
-                    Assert.True(w.Bounds.Max.Y <= quay, $"seed {seed}: the basin at {node} stands {w.Bounds.Max.Y - quay:F1} m over canal {canal.Id}'s quays");
+                    Assert.True(w.Bounds.Max.Y <= quay, $"seed {seed}: the pool at {node} stands {w.Bounds.Max.Y - quay:F1} m over canal {canal.Id}'s quays");
                 }
 
                 foreach (var end in new[] { canal.Points[0], canal.Points[^1] })
@@ -263,19 +263,19 @@ public static class CanalTests
                     weirs++;
                     float top = canal.Heights[0] + 0.06f;
                     bool found = walls.Any(w => MathF.Abs(w.Bounds.Max.Y - top) < 0.01f && Vector2.Distance(w.Footprint.Center, end) < Half(canal) * 3f);
-                    Assert.True(found, $"seed {seed}: canal {canal.Id} steps down into the basin at {end} without a weir");
+                    Assert.True(found, $"seed {seed}: canal {canal.Id} steps down into the pool at {end} without a weir");
                 }
             }
         }
 
         Assert.True(checkedQuays > 0, "no water near any quay to check");
-        Assert.True(weirs > 0, "no canal steps down into a basin");
+        Assert.True(weirs > 0, "no canal steps down into a pool");
     }
 
     [Test]
     public static void CanalWaterIsHeldIn()
     {
-        // Every side of a canal's (or basin's) water meets more water, or a wall, quay, weir or end wall at least as high:
+        // Every side of a canal's (or pool's) water meets more water, or a wall, quay, weir or end wall at least as high:
         // nowhere does it stop against bare earth (where the ground mesh ends there is nothing under it).
         int faces = 0;
         foreach (ulong seed in Seeds)
