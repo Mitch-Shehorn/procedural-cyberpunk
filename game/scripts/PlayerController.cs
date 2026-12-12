@@ -38,7 +38,7 @@ public partial class PlayerController : CharacterBody3D
     {
         _spawn = GlobalPosition;
         _gravity = (float)ProjectSettings.GetSetting("physics/3d/default_gravity");
-        FloorMaxAngle = Mathf.DegToRad(50f); // tunnel ramps are about 27 degrees
+        FloorMaxAngle = Mathf.DegToRad(50f); // the steepest stair slopes (20 cm risers on 25 cm treads) are about 39 degrees
 
         _collider = new CollisionShape3D
         {

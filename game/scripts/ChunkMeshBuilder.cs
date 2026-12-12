@@ -66,7 +66,7 @@ public static class ChunkMeshBuilder
         foreach (var block in data.Blocks)
         {
             var surface = SurfaceFor(block.Kind, block.Style);
-            AddPrism(surface, block, !RestsOnGround(block.Kind));
+            AddPrism(surface, block, !BlockKinds.RestsOnGround(block.Kind));
         }
 
         if (data.Ground.TriangleCount > 0) AddGround(SurfaceFor(BlockKind.Ground, GroundStyle), data.Ground);
@@ -273,7 +273,7 @@ public static class ChunkMeshBuilder
     }
 
     /// <summary>Solid but not drawn: the smooth slopes people walk on up a staircase.</summary>
-    private static bool IsSolidOnly(BlockKind kind) => kind is BlockKind.Ramp or BlockKind.EntranceStairs;
+    private static bool IsSolidOnly(BlockKind kind) => kind is BlockKind.EntranceStairs;
 
     /// <summary>Drawn but not solid: the steps over a staircase's slope.</summary>
     private static bool IsDrawnOnly(BlockKind kind) => kind is BlockKind.Stairs or BlockKind.Water;
@@ -282,7 +282,6 @@ public static class ChunkMeshBuilder
     /// Kinds that always lie on the ground or on paving: their undersides can never be seen or
     /// touched, so they are neither drawn nor collided with (about a sixth of all triangles).
     /// </summary>
-    private static bool RestsOnGround(BlockKind kind) => BlockKinds.RestsOnGround(kind);
 
     /// <summary>The ground's one material: its colors come from its vertices (see <see cref="CoverColor"/>).</summary>
     private const byte GroundStyle = 255;
@@ -519,9 +518,6 @@ void fragment()
         BlockKind.Catwalk => new Color(0.10f, 0.80f, 0.70f),
         BlockKind.HighwayDeck => new Color(0.36f, 0.31f, 0.28f),
         BlockKind.HighwayPillar => new Color(0.30f, 0.30f, 0.30f),
-        BlockKind.Earth => new Color(0.18f, 0.15f, 0.13f),
-        BlockKind.TunnelFloor => new Color(0.22f, 0.22f, 0.25f),
-        BlockKind.Ramp => new Color(0.46f, 0.46f, 0.49f), // never drawn (see IsSolidOnly); kept for debugging
         BlockKind.EntranceDoor => new Color(0.08f, 0.10f, 0.14f),
         BlockKind.EntranceFrame => new Color(0.42f, 0.42f, 0.46f),
         BlockKind.EntranceSign => new Color(0.95f, 0.15f, 0.55f),

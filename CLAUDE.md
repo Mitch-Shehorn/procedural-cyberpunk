@@ -8,13 +8,26 @@ See README.md for setup and docs/design.md for the design direction.
 
 - `src/Deniable.Generation/`: the city generator. **No Godot types here, ever.** It must
   build and test without the Godot SDK, and may later run on a headless co-op server.
-  `CityGenerator` is split by stage: `CityGenerator.cs` (column planning, band clipping),
-  `.Infrastructure.cs` (terrain, streets, highways), `.Canals.cs` (canals, basins, bridges), `.Lots.cs` (lot field, conflict rule,
-  buildings), `.Buildings.cs` (building forms), `.Parking.cs` (surface lots, garages), `.Places.cs` and `.PlaceKinds.cs` (places to find), `.Walls.cs` (retaining walls),
-  `.Connectors.cs` (catwalks, stairs), `Entrances.cs`, `Megastructures.cs` (with `.Corp.cs` and `.Ruins.cs`) and `Landmarks.cs` (with `.Kinds.cs`); the ground mesh is `Ground.cs`.
+  One folder per area; `CityGenerator` is a partial class spread over them, one file per feature:
+  - `Core/`: blocks and block kinds, geometry (`Obb2`, `Rect2`, `GeometryMath`), hashing and salts, `Rng`,
+    noise, caches, spatial index, config, seeds.
+  - `World/`: what the city is planned on, from coordinates alone: districts, the heightfield and terrain
+    map, the ground mesh builder, the road network (`Roads.cs`) and canals (`Roads.Canals.cs`).
+  - `City/`: the column pipeline. `CityGenerator.cs` (column planning, band clipping), `.Infrastructure.cs`
+    (ground, streets, highways), `.Canals.cs` (canal geometry, basins, bridges), `.Lots.cs` (lot field,
+    conflict rule), `.Buildings.cs` (building forms), `.Parking.cs`, `.Walls.cs` (retaining walls),
+    `.Connectors.cs` (catwalks), `Entrances.cs`, `ColumnPlan.cs` (the plan records). Shared helpers:
+    `.Shapes.cs` (boxes in a frame, `Add`, `Stand`, draped slabs, paving, shared styles) and `.Furniture.cs`
+    (lamps, benches, planters, trees, railings with a gap, stairs and stair cores).
+  - `Places/`: `CityGenerator.Places.cs` (planning, passages, the builder switch), then a file per family:
+    `.Plazas`, `.Markets`, `.Yards`, `.Construction`, `.Shrines`, `.Courtyards`, `.Recreation`, `.Camps`.
+  - `Megastructures/`: `Megastructures.cs` (regions, caching, building in pieces), `.Hive.cs`, `.Corp.cs`,
+    `.Ruins.cs`, `Landmarks.cs` (planning) and `Landmarks.Kinds.cs`.
+  A new feature gets its own file in the folder it belongs to; a helper used by more than one feature goes
+  in `.Shapes.cs` or `.Furniture.cs`.
 - `game/`: the Godot project. Scripts turn generator output into nodes, meshes and
   collision; they hold no generation rules.
-- `tests/Deniable.Generation.Tests/`: a dependency-free test runner. Add a public
+- `tests/Deniable.Generation.Tests/`: a dependency-free test runner, one file per test class. Add a public
   static method marked `[Test]` and it is picked up automatically.
 
 ## Determinism rules (co-op depends on these)
@@ -22,6 +35,8 @@ See README.md for setup and docs/design.md for the design direction.
 - Every world decision derives from `WorldSeed` and coordinates through
   `DeterministicHash` and `Rng`. Never use `System.Random`, `System.HashCode`,
   `Guid`, time, or iteration order of hash-based collections to shape the world.
+- `Rng` is a struct: pass it on as `ref Rng` (a copy replays the same numbers, so helpers called in a loop
+  would all come out alike). A local function that draws takes it as a `ref` parameter too.
 - Give each independent decision its own salt in `DeterministicHash.Salt`. Append new
   salts; never renumber existing ones.
 - A generation stage must not read neighboring chunks' generated output. Features that
@@ -124,7 +139,7 @@ See README.md for setup and docs/design.md for the design direction.
   than a courtyard or a shrine; nothing a form adds stands
   on a road, and over a sidewalk only awnings, signs and galleries reach, 2.5 m up or more.
   Heights still come from the old stream (`Salt.Buildings`); shapes from `Salt.BuildingForm`.
-- Places (`CityGenerator.Places.cs`): a surviving lot may become a place to find instead of a
+- Places (`Places/`): a surviving lot may become a place to find instead of a
   building (`LotUse.Place`, a `PlaceSite` planned from the lot alone on `Salt.Places` and cached with
   its verdict; `ColumnPlan.Places`). Big places stand on frontage slots laid out big for them in
   `AddLots` (`PlaceSlot`, their own random stream; `DistrictProfile.PlaceChance` and sizes); a place
@@ -136,7 +151,7 @@ See README.md for setup and docs/design.md for the design direction.
   falls back to another, or the lot gets a building. Everything a place adds stays on its lot
   (`PlaceTests`).
   - Variants (`PlaceSite.Variant`, its own roll on `Salt.Places`; `EveryVariantAppears`): plazas
-    have a monument (obelisk, twisted slab stack, giant statue or corporate monolith), a dry
+    have a monument (obelisk, twisted slab stack, giant statue or corporate monolith), a
     fountain basin with water, a grove, or (Corp Core) a giant screen; market halls a
     pitched, sawtooth or lantern roof; construction sites are a frame or a pit (`PlaceSite.Hole`,
     dug out of the ground and walled like a parking lot, open toward the street, with stairs
@@ -158,7 +173,7 @@ See README.md for setup and docs/design.md for the design direction.
   - Paving lies 1 cm under the natural surface (`PavingLift`): over the ground, under every street layer.
   - Anything hung over a walkway is at least 2 m up (the player is 1.8 m tall); tree crowns start
     2.1 m over the ground and stay on their lot.
-- Megastructures (`Megastructures.cs`): structures bigger than a lot, planned per 256 m region
+- Megastructures (`Megastructures/`): structures bigger than a lot, planned per 256 m region
   (`MegaRegionSize`) from the region alone on `Salt.Megastructures`, so every column asking gets the
   same plan (`MegastructuresNear`, cached by region; their blocks cached by id). A column adds the
   blocks centered in it (`AddMegastructures`); long blocks are built in pieces of at most 24 m so
@@ -228,8 +243,8 @@ See README.md for setup and docs/design.md for the design direction.
   where a lower canal leaves). Streets meet canals at nodes: one that runs straight on across
   (`RunsOnAcross`) is a bridge (`ThinStreetsOverCanals`: paving over canal ground 1 m thick, `AddBridge`:
   soffit and railings; the walls under it drop below the slab and their parapets break); any other is
-  cut back until clear (`StopShortOfCanals`), and one that would meet an arterial over a canal is left
-  out. Canal ground is cut out of the ground mesh and kept clear by lots, entrances, highway pillars,
+  cut back until clear (`StopShortOfCanals`). Canal ends keep well clear of arterials, so no street
+  ever meets an arterial over a canal. Canal ground is cut out of the ground mesh and kept clear by lots, entrances, highway pillars,
   hives and corporate sites. `Water` is drawn, not solid, and rests on its bed. `CanalTests`.
 - Lots keep clear of every street's sidewalks, crossing streets included (`ClearOfRoads`:
   half width plus setback); a blocked lot first gets shallower, then narrower, keeping one end
